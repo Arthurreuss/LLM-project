@@ -5,7 +5,7 @@ from pathlib import Path
 
 from sklearn.model_selection import train_test_split
 
-from src.utils.load_config import load_config, logging_config
+from src.utils.load_config import load_config
 
 
 def preprocess_tsv(cfg, input_file: str, output_dir: str):
@@ -90,5 +90,4 @@ def preprocess_data(cfg, data_dir: str, output_dir: str):
 
 if __name__ == "__main__":
     cfg = load_config()
-    logging_config()
     preprocess_data(cfg, "dataset/raw", "dataset/clean")
