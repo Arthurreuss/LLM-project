@@ -1,5 +1,5 @@
+from typing import List, Dict, Tuple
 import numpy as np
-from transformers import PreTrainedTokenizerBase
 from sklearn.preprocessing import MultiLabelBinarizer
 from sklearn.metrics import (
     f1_score,
@@ -9,29 +9,20 @@ from sklearn.metrics import (
     recall_score,
     classification_report,
 )
-from typing import List, Dict, Tuple
 
-VALID_EMOTIONS = [
-    "anger", "anticipation", "disgust", "fear", 
-    "joy", "sadness", "surprise", "trust"
-]
 
 class Metrics:
     """
     Metrics
     """
 
-    def __init__(self, tokenizer: PreTrainedTokenizerBase):
+    def __init__(self, valid_emotions: List[str]):
         """
         Initializes the metrics class.
-
-        Args:
-            tokenizer (PreTrainedTokenizerBase): The tokenizer used for training.
         """
-        self.tokenizer = tokenizer
-        
         # Init with all possible labels to one-hot encode later
-        self.mlb = MultiLabelBinarizer(classes=VALID_EMOTIONS)
+        self.valid_emotions = valid_emotions
+        self.mlb = MultiLabelBinarizer(classes=valid_emotions)
         self.mlb.fit(None)
 
     def _parse_model_predictions(self, text_list: List[str]) -> List[List[str]]:
@@ -49,7 +40,7 @@ class Metrics:
         for text in text_list:
             found_labels = []
             lower_text = text.lower()
-            for emotion in VALID_EMOTIONS:
+            for emotion in self.valid_emotions:
                 if emotion in lower_text:
                     found_labels.append(emotion)
             parsed_predictions.append(found_labels)
@@ -85,14 +76,6 @@ class Metrics:
         """
         predictions_ids, labels_ids = eval_pred
 
-        # replace -100 ignore index with the pad token ID for safe decoding.
-        labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
-        predictions_ids[predictions_ids == -100] = self.tokenizer.pad_token_id
-        
-        # Decode 
-        predicted_text = self.tokenizer.batch_decode(predictions_ids, skip_special_tokens=True)
-        ground_truth_text = self.tokenizer.batch_decode(labels_ids, skip_special_tokens=True)
-
         if parse_predictions:
             parsed_predictions = self._parse_model_predictions(predicted_text)
         else: # comma separated values -> list
@@ -126,9 +109,9 @@ class Metrics:
             "recall_macro": recall_macro,
         }
 
-        report = classification_report(y_true, y_pred, target_names=VALID_EMOTIONS, output_dict=True, zero_division=0)
+        report = classification_report(y_true, y_pred, target_names=self.valid_emotions, output_dict=True, zero_division=0)
         
-        for emotion in VALID_EMOTIONS:
+        for emotion in self.valid_emotions:
             if emotion in report:
                 results[f"f1_{emotion}"] = report[emotion]['f1-score']
                 results[f"precision_{emotion}"] = report[emotion]['precision']
