@@ -24,9 +24,7 @@ class SingleLanguageDataset(Dataset):
                 self.data.append({
                     "input": text,
                     "labels": ", ".join(text_labels),
-                    "lang": lang
                 })
-
 
     def __len__(self) -> int:
         return len(self.data)
@@ -37,11 +35,15 @@ class SingleLanguageDataset(Dataset):
 
 class MultiLanguageDataset(Dataset):
     """Aggregates multiple SingleLanguageDataset objects."""
-    def __init__(self, lang_paths: Dict[str, str], emotion_map: Dict[int, str])
+    def __init__(self, lang_paths: Dict[str, str], emotion_map: Dict[int, str], seed: int = 42)
+        self.data = []
         self.langs = list(lang_paths.keys())
-        self.num_langs = len(lang_paths)
-        self.data = [SingleLanguageDataset(path, lang, emotion_map).data for lang, path in lang_path.items()]
 
+        for lang, path in lang_paths.items():
+            lang_dataset = SingleLanguageDataset(path, lang, emotion_map)
+            self.data.extend(lang_dataset.data)
+            
+        random.Random(seed).shuffle(self.data)
 
     def __len__(self) -> int:
         return len(self.data)
