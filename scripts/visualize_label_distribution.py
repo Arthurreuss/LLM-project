@@ -5,10 +5,12 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
+from src.utils.load_config import load_config
+
 
 def load_label_counts(data_dir: str):
+    """Load label counts per language and split."""
     data_dir = Path(data_dir)
-    # Structure: {lang: {split: Counter}}
     label_counts = defaultdict(lambda: defaultdict(Counter))
     all_labels_combined = Counter()
 
@@ -20,7 +22,6 @@ def load_label_counts(data_dir: str):
             tsv_path = lang_dir / split_file
             if not tsv_path.exists():
                 continue
-            split_name = split_file.replace(".tsv", "")
 
             with open(tsv_path, "r", encoding="utf-8") as f:
                 reader = csv.reader(f, delimiter="\t")
@@ -28,70 +29,61 @@ def load_label_counts(data_dir: str):
                     if len(row) < 2:
                         continue
                     label_str = row[1]
-                    labels = [
-                        l.strip()
-                        for l in label_str.replace(";", ",").split(",")
-                        if l.strip()
-                    ]
-                    label_counts[lang][split_name].update(labels)
+                    labels = [l.strip() for l in label_str.split(",")]
+                    label_counts[lang]["all"].update(labels)
                     all_labels_combined.update(labels)
     return label_counts, all_labels_combined
 
 
-def plot_distribution(label_counts, all_labels_combined, output_dir: str):
+def plot_distribution(
+    label_counts, all_labels_combined, output_dir: str, emotion_map: dict
+):
+    """Plot distributions per language and across all languages."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1️⃣ Per-split plots per language
-    for lang, splits in label_counts.items():
-        for split_name, counts in splits.items():
-            plt.figure(figsize=(8, 4))
-            labels, values = zip(*sorted(counts.items())) if counts else ([], [])
-            plt.bar(labels, values, color="steelblue")
-            plt.title(f"{lang.upper()} - {split_name} split label distribution")
-            plt.ylabel("Count")
-            plt.xticks(rotation=45)
-            plt.tight_layout()
-            plt.savefig(output_dir / f"{lang}_{split_name}_distribution.png")
-            plt.close()
+    label_to_name = {str(k): v.capitalize() for k, v in emotion_map.items()}
 
-    # 2️⃣ Combined (all splits) per language
     for lang, splits in label_counts.items():
-        total_counts = Counter()
-        for split_counts in splits.values():
-            total_counts.update(split_counts)
+        total_counts = splits["all"]
+        if not total_counts:
+            continue
 
-        plt.figure(figsize=(8, 4))
-        labels, values = (
-            zip(*sorted(total_counts.items())) if total_counts else ([], [])
-        )
+        renamed_counts = {
+            label_to_name.get(lbl): count for lbl, count in total_counts.items()
+        }
+        labels, values = zip(*sorted(renamed_counts.items(), key=lambda x: x[0]))
+
+        plt.figure(figsize=(9, 4))
         plt.bar(labels, values, color="seagreen")
-        plt.title(f"{lang.upper()} - all splits combined")
+        plt.title(f"Label distribution ({lang.upper()})")
+        plt.xlabel("Emotion")
         plt.ylabel("Count")
-        plt.xticks(rotation=45)
+        plt.xticks(rotation=45, ha="right")
         plt.tight_layout()
-        plt.savefig(output_dir / f"{lang}_all_splits_distribution.png")
+        plt.savefig(output_dir / f"{lang}_label_distribution.png")
         plt.close()
 
-    # 3️⃣ Combined across all languages
-    plt.figure(figsize=(8, 4))
-    labels, values = (
-        zip(*sorted(all_labels_combined.items())) if all_labels_combined else ([], [])
-    )
-    plt.bar(labels, values, color="darkorange")
-    plt.title("Label distribution across all languages")
-    plt.ylabel("Count")
-    plt.xticks(rotation=45)
-    plt.tight_layout()
-    plt.savefig(output_dir / "all_languages_distribution.png")
-    plt.close()
+    if all_labels_combined:
+        renamed_all = {
+            label_to_name.get(lbl, lbl): count
+            for lbl, count in all_labels_combined.items()
+        }
+        labels, values = zip(*sorted(renamed_all.items(), key=lambda x: x[0]))
 
-
-def main():
-
-    label_counts, all_labels = load_label_counts("dataset/clean")
-    plot_distribution(label_counts, all_labels, "plots/label_distribution")
+        plt.figure(figsize=(9, 4))
+        plt.bar(labels, values, color="darkorange")
+        plt.title("Label distribution across all languages")
+        plt.xlabel("Emotion")
+        plt.ylabel("Count")
+        plt.xticks(rotation=45, ha="right")
+        plt.tight_layout()
+        plt.savefig(output_dir / "all_languages_distribution.png")
+        plt.close()
 
 
 if __name__ == "__main__":
-    main()
+    cfg = load_config()
+    emotion_map = cfg["dataset"]["emotion_map"]
+    label_counts, all_labels = load_label_counts("dataset/clean")
+    plot_distribution(label_counts, all_labels, "plots/label_distribution", emotion_map)
