@@ -27,6 +27,7 @@ class SingleLanguageDataset(Dataset):
                     {
                         "input": text,
                         "labels": ", ".join(text_labels),
+                        "lang": lang
                     }
                 )
 
