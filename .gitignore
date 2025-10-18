@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+*.DS_Store
 *.tsv
 test.py
 
+*.png
+/plot/
