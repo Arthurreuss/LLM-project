@@ -71,5 +71,7 @@ class Tokenizer:
             }
 
     def detokenize(self, token_ids):
-        """Convert token IDs back to readable text."""
-        return self.tokenizer.decode(token_ids, skip_special_tokens=True)
+        """Convert token IDs (or dict) back to readable text."""
+        token_ids = token_ids.tolist()
+        clean_ids = [tid for tid in token_ids if tid >= 0]
+        return self.tokenizer.decode(clean_ids, skip_special_tokens=True)
