@@ -4,8 +4,6 @@ from pathlib import Path
 
 import requests
 
-from src.utils.load_config import logging_config
-
 
 def download_file(url: str, output_dir: str):
     if "github.com" in url and "/blob/" in url:
@@ -30,8 +28,6 @@ def download_file(url: str, output_dir: str):
 
 
 if __name__ == "__main__":
-    logging_config()
-
     output_dir = "dataset/raw"
     download_file(
         "https://github.com/Helsinki-NLP/XED/blob/master/Projections/de-projections.tsv",
