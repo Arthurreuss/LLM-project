@@ -9,6 +9,7 @@ from sklearn.metrics import (
     recall_score,
     classification_report,
 )
+from transformers import PreTrainedTokenizer
 
 
 class Metrics:
@@ -16,12 +17,13 @@ class Metrics:
     Metrics
     """
 
-    def __init__(self, valid_emotions: List[str]):
+    def __init__(self, tokenizer: PreTrainedTokenizer, valid_emotions: List[str]):
         """
         Initializes the metrics class.
         """
-        # Init with all possible labels to one-hot encode later
+        self.tokenizer = tokenizer
         self.valid_emotions = valid_emotions
+        # Init with all possible labels to one-hot encode later
         self.mlb = MultiLabelBinarizer(classes=valid_emotions)
         self.mlb.fit(None)
 
@@ -75,6 +77,10 @@ class Metrics:
             Dict[str, float]: A dictionary containing all computed metrics.
         """
         predictions_ids, labels_ids = eval_pred
+
+        labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
+        predicted_text = self.tokenizer.batch_decode(predictions_ids, skip_special_tokens=True)
+        ground_truth_text = self.tokenizer.batch_decode(labels_ids, skip_special_tokens=True)
 
         if parse_predictions:
             parsed_predictions = self._parse_model_predictions(predicted_text)
