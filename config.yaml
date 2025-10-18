@@ -1,0 +1,22 @@
+seed: 42
+dataset:
+  split:
+    train: 0.7
+    val: 0.1
+    test: 0.2
+  emotion_map:
+    1: anger
+    2: anticipation
+    3: disgust
+    4: fear
+    5: joy
+    6: sadness
+    7: surprise
+    8: trust
+  instructions:
+    en: "Identify the emotions expressed in the sentence: "
+    de: "Erkenne die in dem Satz ausgedrückten Emotionen: "
+    es: "Identifica las emociones expresadas en la oración: "
+    fr: "Identifie les émotions exprimées dans la phrase: "
+    fi: "Tunnista lauseessa ilmaistut tunteet: "
+
