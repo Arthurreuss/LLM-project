@@ -15,3 +15,4 @@ test.py
 
 *.png
 /plot/
+/results/
