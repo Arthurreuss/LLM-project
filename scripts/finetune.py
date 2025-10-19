@@ -4,14 +4,12 @@ import platform
 from typing import Literal
 
 import torch
-import yaml
 from datasets import Dataset as HFDataset
 from peft import get_peft_model
 from transformers import (
     AutoModelForCausalLM,
     AutoModelForSeq2SeqLM,
     AutoTokenizer,
-    BitsAndBytesConfig,
     DataCollatorForLanguageModeling,
     DataCollatorForSeq2Seq,
     Seq2SeqTrainer,
@@ -41,41 +39,63 @@ def train(
     """
 
     config = load_config()
+    # Select device explicitly
+    if torch.cuda.is_available():
+        device = "cuda"
+    elif torch.backends.mps.is_available():
+        device = "mps"
+    else:
+        device = "cpu"
 
+    if device == "cuda":
+        torch_dtype = torch.bfloat16
+    else:  # mps oder cpu
+        torch_dtype = torch.float32
     if platform.system() == "Darwin":
         quantization_config = None
     else:
-        quantization_config = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.bfloat16,
-            bnb_4bit_use_double_quant=True,
-        )
+        from transformers import BitsAndBytesConfig
+
+        quantization_config = BitsAndBytesConfig(load_in_4bit=True)
+
+    print(f"✅ Using device: {device}")
 
     if model_key == "gemma":
         model_name = config["gemma_model_name"]
+        model_path = os.getenv("GEMMA_PATH", model_name)
+        print(f"Loading GEMMA model from: {model_path}")
+
         model = AutoModelForCausalLM.from_pretrained(
-            model_name, quantization_config=quantization_config, device_map="auto"
+            model_path,
+            local_files_only=True,
+            dtype=torch_dtype,
+            quantization_config=quantization_config,
         )
-        tokenizer = AutoTokenizer.from_pretrained(model_name)
+        # model.to(device)
+        tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
         tokenizer.pad_token = tokenizer.eos_token
         processor = TokenizerProcessor(
             tokenizer=tokenizer,
             model_type="decoder_only",
             instructions=config["dataset"]["instructions"],
-            max_length=128,
+            max_length=64,
         )
     elif model_key == "UMT5":  # UMT5
         model_name = config["umt5_model_name"]
+        model_path = os.getenv("UMT5_PATH", model_name)
         model = AutoModelForSeq2SeqLM.from_pretrained(
-            model_name, quantization_config=quantization_config, device_map="auto"
+            model_path,
+            local_files_only=True,
+            dtype=torch_dtype,
+            quantization_config=quantization_config,
         )
-        tokenizer = AutoTokenizer.from_pretrained(model_name)
+        model.to(device)
+        tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
         processor = TokenizerProcessor(
             tokenizer=tokenizer,
             model_type="encoder_decoder",
             instructions=config["dataset"]["instructions"],
-            max_length=128,
+            max_length=64,
         )
     else:
         raise ValueError(f"Unknown model_name: {model_key}")
@@ -111,7 +131,7 @@ def train(
         raise ValueError(f"Unsupported language: {lang}")
 
     hf_train_dataset = HFDataset.from_list(list(train_dataset))
-    hf_eval_dataset = HFDataset.from_list(list(eval_dataset))
+    hf_eval_dataset = HFDataset.from_list(list(eval_dataset[:100]))
 
     tokenized_train = hf_train_dataset.map(
         processor, batched=True, remove_columns=hf_train_dataset.column_names
@@ -181,11 +201,17 @@ def train(
             logging_steps=config["logging_steps"],
             eval_strategy="steps",
             eval_steps=config["eval_steps"],
+            eval_accumulation_steps=config["eval_accumulation_steps"],
+            fp16_full_eval=False,
             save_strategy="steps",
             save_steps=config["save_steps"],
+            save_total_limit=1,
             load_best_model_at_end=True,
             metric_for_best_model="micro_f1",
             greater_is_better=True,
+            fp16=False,
+            bf16=True,
+            max_grad_norm=1.0,
         )
         data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
         trainer = Trainer(
@@ -199,7 +225,6 @@ def train(
         )
 
     # 9. Train and Evaluate
-    print("--- Starting Training ---")
     trainer.train()
 
     print("\n--- Final Evaluation on Validation Set ---")

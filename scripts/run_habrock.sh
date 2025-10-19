@@ -1,52 +1,29 @@
 #!/bin/bash
-#SBATCH --time=10:00:00
+#SBATCH --time=1:00:00
 #SBATCH --partition=gpu
-#SBATCH --gres=gpu:1
-#SBATCH --job-name=llm-train
-#SBATCH --array=0-11                         # 12 jobs = 2 models × 6 langs
-#SBATCH --output=%x_%A_%a.out
-#SBATCH --error=%x_%A_%a.err
-#SBATCH --mem=48G
-#SBATCH --hint=nomultithread
-#SBATCH --cpus-per-task=8
+#SBATCH --gpus-per-node=a100:1
+#SBATCH --job-name=gemma-test
+#SBATCH --output=/home5/s5582253/LLM/logs/%x_%A_%a.out
+#SBATCH --error=/home5/s5582253/LLM/logs/%x_%A_%a.err
 
 # ---------------- Setup ----------------
-module purge
-module load Python/3.12.11
+module --force purge
+module load Python/3.12.3-GCCcore-13.3.0
 source $HOME/LLM/.venv/bin/activate
 
-# Define arrays
-LANGS=("de" "en" "fr" "fi" "es" "multi")
-MODELS=("gemma" "UMT5")
-PEFT="LoRA"  # or DoRA
+mkdir -p $TMPDIR/project
+rsync -a --exclude '.venv' --exclude '/results/' $HOME/LLM/ $TMPDIR/project/
 
-# Compute indices
-MODEL_INDEX=$((SLURM_ARRAY_TASK_ID / ${#LANGS[@]}))
-LANG_INDEX=$((SLURM_ARRAY_TASK_ID % ${#LANGS[@]}))
+mkdir -p $TMPDIR/models/gemma
+rsync -a $HOME/LLM/models_cache/models--google--gemma-3-4b-it/ $TMPDIR/models/gemma/
 
-MODEL=${MODELS[$MODEL_INDEX]}
-LANG=${LANGS[$LANG_INDEX]}
+export GEMMA_PATH="$TMPDIR/models/gemma/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
 
-echo "=== Starting training: Model=$MODEL | Lang=$LANG | PEFT=$PEFT ==="
+cd $TMPDIR/project
+python -m scripts.finetune --model gemma --peft_type DoRA --lang de
 
-# ---------------- Copy to scratch ----------------
-mkdir -p $TMPDIR/LLM
-cp -r ~/LLM/* $TMPDIR/LLM/
-mkdir -p $TMPDIR/.cache/huggingface
-cp -r ~/.cache/huggingface $TMPDIR/.cache/huggingface/
+RESULT_DST="$HOME/LLM/results_test_$(date +%Y%m%d_%H%M)"
+mkdir -p "$RESULT_DST"
+rsync -a "$TMPDIR/project/results/" "$RESULT_DST/" 2>/dev/null || echo "⚠️ No results folder found."
 
-# point HF/Transformers to the scratch cache
-export HF_HOME="$TMPDIR/.cache/huggingface"
-export TRANSFORMERS_CACHE="$TMPDIR/.cache/huggingface"
-
-cd $TMPDIR/LLM
-
-# ---------------- Run training ----------------
-python -m scripts.finetune --model "$MODEL" --peft_type "$PEFT" --lang "$LANG"
-
-# ---------------- Copy results back ----------------
-RESULT_DIR=$HOME/LLM/results_${MODEL}_${PEFT}_${LANG}_$(date +%Y%m%d_%H%M)
-mkdir -p "$RESULT_DIR"
-cp -r $TMPDIR/LLM/results "$RESULT_DIR/"
-
-echo "✅ Training complete for $MODEL ($LANG) → $RESULT_DIR"
+echo "✅ Training complete. Results saved to: $RESULT_DST"

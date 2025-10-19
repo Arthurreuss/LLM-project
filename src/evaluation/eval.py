@@ -1,14 +1,15 @@
-from typing import List, Dict, Tuple
+from typing import Dict, List, Tuple
+
 import numpy as np
-from sklearn.preprocessing import MultiLabelBinarizer
 from sklearn.metrics import (
+    classification_report,
     f1_score,
-    jaccard_score,
     hamming_loss,
+    jaccard_score,
     precision_score,
     recall_score,
-    classification_report,
 )
+from sklearn.preprocessing import MultiLabelBinarizer
 from transformers import PreTrainedTokenizer
 
 
@@ -53,7 +54,7 @@ class Metrics:
         Simple parser to turn comma separated values into lists.
 
         Args:
-            text_list (List[str]): A list of ground truth strings 
+            text_list (List[str]): A list of ground truth strings
 
         Returns:
             List[List[str]]: A list of lists of ground truth labels.
@@ -61,11 +62,13 @@ class Metrics:
         parsed_ground_truth = []
         for text in text_list:
             # Split by comma and strip any whitespace
-            labels = [label.strip() for label in text.split(',') if label.strip()]
+            labels = [label.strip() for label in text.split(",") if label.strip()]
             parsed_ground_truth.append(labels)
         return parsed_ground_truth
 
-    def compute_metrics(self, eval_pred: Tuple[np.ndarray, np.ndarray], parse_predictions: bool = True) -> Dict[str, float]:
+    def compute_metrics(
+        self, eval_pred: Tuple[np.ndarray, np.ndarray], parse_predictions: bool = True
+    ) -> Dict[str, float]:
         """
         The main evaluation function. Takes model predictions and labels and returns a dict of metrics.
 
@@ -76,17 +79,25 @@ class Metrics:
         Returns:
             Dict[str, float]: A dictionary containing all computed metrics.
         """
-        predictions_ids, labels_ids = eval_pred
+        raw_predictions, labels_ids = eval_pred
+        if isinstance(raw_predictions, tuple):
+            predictions_ids = raw_predictions[0]
+        else:
+            predictions_ids = raw_predictions
 
         labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
-        predicted_text = self.tokenizer.batch_decode(predictions_ids, skip_special_tokens=True)
-        ground_truth_text = self.tokenizer.batch_decode(labels_ids, skip_special_tokens=True)
+        predicted_text = self.tokenizer.batch_decode(
+            predictions_ids, skip_special_tokens=True
+        )
+        ground_truth_text = self.tokenizer.batch_decode(
+            labels_ids, skip_special_tokens=True
+        )
 
         if parse_predictions:
             parsed_predictions = self._parse_model_predictions(predicted_text)
-        else: # comma separated values -> list
+        else:  # comma separated values -> list
             parsed_predictions = self._parse_ground_truth(predicted_text)
-            
+
         parsed_ground_truth = self._parse_ground_truth(ground_truth_text)
 
         # One hot encode for sklearn metrics
@@ -99,9 +110,13 @@ class Metrics:
 
         macro_f1 = f1_score(y_true, y_pred, average="macro", zero_division=0)
         hamming = hamming_loss(y_true, y_pred)
-        precision_micro = precision_score(y_true, y_pred, average="micro", zero_division=0)
+        precision_micro = precision_score(
+            y_true, y_pred, average="micro", zero_division=0
+        )
         recall_micro = recall_score(y_true, y_pred, average="micro", zero_division=0)
-        precision_macro = precision_score(y_true, y_pred, average="macro", zero_division=0)
+        precision_macro = precision_score(
+            y_true, y_pred, average="macro", zero_division=0
+        )
         recall_macro = recall_score(y_true, y_pred, average="macro", zero_division=0)
 
         results = {
@@ -115,13 +130,19 @@ class Metrics:
             "recall_macro": recall_macro,
         }
 
-        report = classification_report(y_true, y_pred, target_names=self.valid_emotions, output_dict=True, zero_division=0)
-        
+        report = classification_report(
+            y_true,
+            y_pred,
+            target_names=self.valid_emotions,
+            output_dict=True,
+            zero_division=0,
+        )
+
         for emotion in self.valid_emotions:
             if emotion in report:
-                results[f"f1_{emotion}"] = report[emotion]['f1-score']
-                results[f"precision_{emotion}"] = report[emotion]['precision']
-                results[f"recall_{emotion}"] = report[emotion]['recall']
+                results[f"f1_{emotion}"] = report[emotion]["f1-score"]
+                results[f"precision_{emotion}"] = report[emotion]["precision"]
+                results[f"recall_{emotion}"] = report[emotion]["recall"]
             else:
                 results[f"f1_{emotion}"] = 0.0
                 results[f"precision_{emotion}"] = 0.0
