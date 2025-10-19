@@ -2,9 +2,7 @@
 #SBATCH --time=1:00:00
 #SBATCH --partition=gpu
 #SBATCH --gpus-per-node=a100:1
-#SBATCH --job-name=gemma-test
-#SBATCH --output=/home5/s5582253/LLM/logs/%x_%A_%a.out
-#SBATCH --error=/home5/s5582253/LLM/logs/%x_%A_%a.err
+#SBATCH --job-name=both-models-test
 
 # ---------------- Setup ----------------
 module --force purge

@@ -140,7 +140,7 @@ def train(
         processor, batched=True, remove_columns=hf_eval_dataset.column_names
     )
 
-    # testing dataset   
+    # testing dataset
 
     if lang == "multi":
         test_paths = {
@@ -155,13 +155,12 @@ def train(
             config["clean_data_dir"], f"{lang}-projections", "test.tsv"
         )
         test_dataset = SingleLanguageDataset(test_path, lang, emotion_map)
-    
+
     hf_test_dataset = HFDataset.from_list(list(test_dataset))
-    
+
     tokenized_test = hf_test_dataset.map(
         processor, batched=True, remove_columns=hf_test_dataset.column_names
     )
-
 
     peft_config = get_peft_config(
         model_type=model_name,
@@ -200,6 +199,7 @@ def train(
             greater_is_better=True,
             predict_with_generate=True,  # Seq2Seq-specific
             report_to=["tensorboard"],
+            disable_tqdm=True,
         )
         trainer = Seq2SeqTrainer(
             model=model,
@@ -235,6 +235,7 @@ def train(
             fp16=False,
             bf16=True,
             max_grad_norm=1.0,
+            disable_tqdm=True,
         )
         data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
         trainer = Trainer(
@@ -256,10 +257,9 @@ def train(
 
     print("\n--- Evaluating Best Model on TEST Set ---")
     test_results = trainer.predict(tokenized_test)
-    
+
     print("Test Metrics:")
     print(test_results.metrics)
-
 
     # Save the final model
     trainer.save_model(os.path.join(output_dir, "final_model"))
