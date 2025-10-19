@@ -18,11 +18,11 @@ source $HOME/LLM-project/.venv/bin/activate
 # mkdir -p $TMPDIR/models/UMT5
 # rsync -a $HOME/LLM/models_cache/models--google--umt5-xl/ $TMPDIR/models/umt5/
 
-# export MODEL_PATH="$TMPDIR/models/gemma/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
+export MODEL_PATH="/home5/s5582253/.cache/huggingface/hub/models--google--gemma-3-4b-it/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
 # cd $TMPDIR/project
 python -m scripts.finetune --model gemma --peft_type DoRA --lang de
 
-# export MODEL_PATH="$TMPDIR/models/UMT5/snapshots/fb629ae0877fcfdfd4454c140d30b832f87a0203"
+export MODEL_PATH="/home5/s5582253/.cache/huggingface/hub/models--google--umt5-xl/snapshots/e02ba7fcf3d6286215043111ee2fc83a9d1f18e2"
 python -m scripts.finetune --model UMT5 --peft_type DoRA --lang de
 
 # RESULT_DST="$HOME/LLM/results_test_$(date +%Y%m%d_%H%M)"
