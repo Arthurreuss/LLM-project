@@ -10,13 +10,14 @@ from transformers import (
     AutoModelForCausalLM,
     AutoModelForSeq2SeqLM,
     AutoTokenizer,
-    DataCollatorForLanguageModeling,
     DataCollatorForSeq2Seq,
     Seq2SeqTrainer,
     Seq2SeqTrainingArguments,
     Trainer,
     TrainingArguments,
 )
+
+from trl import SFTTrainer, SFTConfig
 
 from src.data.dataset import MultiLanguageDataset, SingleLanguageDataset
 from src.data.tokenizer import TokenizerProcessor
@@ -60,6 +61,7 @@ def train(
 
     print(f"✅ Using device: {device}")
 
+
     if model_key == "gemma":
         model_name = config["gemma_model_name"]
         model_path = os.getenv("MODEL_PATH", model_name)
@@ -71,15 +73,9 @@ def train(
             dtype=torch_dtype,
             quantization_config=quantization_config,
         )
-        # model.to(device)
         tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
         tokenizer.pad_token = tokenizer.eos_token
-        processor = TokenizerProcessor(
-            tokenizer=tokenizer,
-            model_type="decoder_only",
-            instructions=config["dataset"]["instructions"],
-            max_length=64,
-        )
+
     elif model_key == "UMT5":  # UMT5
         model_name = config["umt5_model_name"]
         model_path = os.getenv("MODEL_PATH", model_name)
@@ -94,13 +90,15 @@ def train(
         processor = TokenizerProcessor(
             tokenizer=tokenizer,
             model_type="encoder_decoder",
-            instructions=config["dataset"]["instructions"],
+            instructions=instructions,
             max_length=64,
         )
     else:
         raise ValueError(f"Unknown model_name: {model_key}")
 
     emotion_map = config["dataset"]["emotion_map"]
+    instructions = config["dataset"]["instructions"]
+
     if lang == "multi":
         lang_codes = ["en", "es", "fr", "de", "fi"]
         lang_paths = {
@@ -116,8 +114,8 @@ def train(
             for lang in lang_codes
         }
 
-        train_dataset = MultiLanguageDataset(lang_paths, emotion_map)
-        eval_dataset = MultiLanguageDataset(eval_paths, emotion_map)
+        train_dataset = MultiLanguageDataset(lang_paths, emotion_map, model_key, instructions)
+        eval_dataset = MultiLanguageDataset(eval_paths, emotion_map, model_key, instructions)
     elif lang in ["en", "es", "fr", "de", "fi"]:
         train_path = os.path.join(
             config["clean_data_dir"], f"{lang}-projections", "train.tsv"
@@ -125,20 +123,25 @@ def train(
         eval_path = os.path.join(
             config["clean_data_dir"], f"{lang}-projections", "val.tsv"
         )
-        train_dataset = SingleLanguageDataset(train_path, lang, emotion_map)
-        eval_dataset = SingleLanguageDataset(eval_path, lang, emotion_map)
+        train_dataset = SingleLanguageDataset(train_path, lang, emotion_map, model_key, instructions)
+        eval_dataset = SingleLanguageDataset(eval_path, lang, emotion_map, model_key, instructions)
     else:
         raise ValueError(f"Unsupported language: {lang}")
 
-    hf_train_dataset = HFDataset.from_list(list(train_dataset))
-    hf_eval_dataset = HFDataset.from_list(list(eval_dataset[:10]))
+    hf_train_dataset = HFDataset.from_dict(train_dataset.data)
 
-    tokenized_train = hf_train_dataset.map(
-        processor, batched=True, remove_columns=hf_train_dataset.column_names
-    )
-    tokenized_eval = hf_eval_dataset.map(
-        processor, batched=True, remove_columns=hf_eval_dataset.column_names
-    )
+    ### REMOVE THIS LATE
+    eval_dataset = {"prompt": eval_dataset.data["prompt"][:15], "completion": eval_dataset.data["completion"][:15]}
+    print(eval_dataset)
+    hf_eval_dataset = HFDataset.from_dict(eval_dataset)
+
+    if model_key == "UMT5":
+        tokenized_train = hf_train_dataset.map(
+            processor, batched=True, remove_columns=hf_train_dataset.column_names
+        )
+        tokenized_eval = hf_eval_dataset.map(
+            processor, batched=True, remove_columns=hf_eval_dataset.column_names
+        )
 
     # testing dataset
 
@@ -149,18 +152,19 @@ def train(
             )
             for lang in lang_codes
         }
-        test_dataset = MultiLanguageDataset(test_paths, emotion_map)
+        test_dataset = MultiLanguageDataset(test_paths, emotion_map, model_key, instructions)
     elif lang in ["en", "es", "fr", "de", "fi"]:
         test_path = os.path.join(
             config["clean_data_dir"], f"{lang}-projections", "test.tsv"
         )
-        test_dataset = SingleLanguageDataset(test_path, lang, emotion_map)
+        test_dataset = SingleLanguageDataset(test_path, lang, emotion_map, model_key, instructions)
 
-    hf_test_dataset = HFDataset.from_list(list(test_dataset))
+    hf_test_dataset = HFDataset.from_dict(test_dataset.data)
 
-    tokenized_test = hf_test_dataset.map(
-        processor, batched=True, remove_columns=hf_test_dataset.column_names
-    )
+    if model_key == "UMT5":
+        tokenized_test = hf_test_dataset.map(
+            processor, batched=True, remove_columns=hf_test_dataset.column_names
+        )
 
     peft_config = get_peft_config(
         model_type=model_name,
@@ -211,7 +215,8 @@ def train(
             compute_metrics=metrics_computer.compute_metrics,
         )
     elif model_key == "gemma":  # gemma
-        training_args = TrainingArguments(
+        training_args = SFTConfig(
+            completion_only_loss=True,
             output_dir=output_dir,
             num_train_epochs=config["num_train_epochs"],
             learning_rate=config["learning_rate"],
@@ -237,26 +242,25 @@ def train(
             max_grad_norm=1.0,
             disable_tqdm=True,
         )
-        data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
-        trainer = Trainer(
-            model=model,
-            args=training_args,
-            train_dataset=tokenized_train,
-            eval_dataset=tokenized_eval,
-            processing_class=tokenizer,
-            data_collator=data_collator,
-            compute_metrics=metrics_computer.compute_metrics,
-        )
+        trainer = SFTTrainer(
+                model=model,
+                args=training_args,
+                train_dataset=hf_train_dataset,
+                eval_dataset=hf_eval_dataset,
+                compute_metrics=metrics_computer.compute_metrics,
+                processing_class=tokenizer
+            )
 
     # 9. Train and Evaluate
     trainer.train()
 
-    print("\n--- Final Evaluation on Validation Set ---")
-    final_metrics = trainer.evaluate()
-    print(final_metrics)
-
     print("\n--- Evaluating Best Model on TEST Set ---")
-    test_results = trainer.predict(tokenized_test)
+    if model_key == "UMT5":
+        test_results = trainer.predict(tokenized_test)
+    else: # gemma
+        test_results = trainer.predict(hf_test_dataset)
+
+    trainer.log(test_results.metrics)
 
     print("Test Metrics:")
     print(test_results.metrics)

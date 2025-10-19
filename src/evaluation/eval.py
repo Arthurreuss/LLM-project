@@ -26,7 +26,7 @@ class Metrics:
         self.valid_emotions = valid_emotions
         # Init with all possible labels to one-hot encode later
         self.mlb = MultiLabelBinarizer(classes=valid_emotions)
-        self.mlb.fit(None)
+        self.mlb.fit([valid_emotions])
 
     def _parse_model_predictions(self, text_list: List[str]) -> List[List[str]]:
         """
@@ -45,6 +45,7 @@ class Metrics:
             lower_text = text.lower()
             for emotion in self.valid_emotions:
                 if emotion in lower_text:
+                    print(f"found emotion!!!!!!{emotion}")
                     found_labels.append(emotion)
             parsed_predictions.append(found_labels)
         return parsed_predictions
@@ -79,15 +80,16 @@ class Metrics:
         Returns:
             Dict[str, float]: A dictionary containing all computed metrics.
         """
-        raw_predictions, labels_ids = eval_pred
+        predictions_ids, labels_ids = eval_pred
+        # print(f"\n This is how the data arrived in metrics: {eval_pred[0], eval_pred[1]}")
 
-        if raw_predictions.ndim == 3:
+        if predictions_ids.ndim == 3:
             print("***********--------------------*****************")
             print("Found 3dimensional predictions!, argmaxing")
-            predictions_ids = np.argmax(raw_predictions, axis=-1)
+            predictions_ids = np.argmax(predictions_ids, axis=-1)
 
-
-
+        # why do we need this for the predictions?
+        predictions_ids[predictions_ids == -100] = self.tokenizer.pad_token_id
         labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
         predicted_text = self.tokenizer.batch_decode(
             predictions_ids, skip_special_tokens=True
@@ -95,18 +97,37 @@ class Metrics:
         ground_truth_text = self.tokenizer.batch_decode(
             labels_ids, skip_special_tokens=True
         )
+        print("\n**********_________*********\n")
+        print(f"predicted text: {predicted_text}")
+        print("\n**********_________*********\n")
+        print(f"ground_truth_text: {ground_truth_text}")
 
         if parse_predictions:
             parsed_predictions = self._parse_model_predictions(predicted_text)
         else:  # comma separated values -> list
             parsed_predictions = self._parse_ground_truth(predicted_text)
 
+
+
         parsed_ground_truth = self._parse_ground_truth(ground_truth_text)
+
+
+        print("\n**********_________*********\n")
+        print(f"parsed_predictions: {parsed_predictions}")
+        print("\n**********_________*********\n")
+        print(f"parsed_ground_truth: {parsed_ground_truth}")
 
         # One hot encode for sklearn metrics
         # If invalid labels are in 'parsed_predictions' those should be silently ignored
         y_pred = self.mlb.transform(parsed_predictions)
         y_true = self.mlb.transform(parsed_ground_truth)
+
+
+        print("\n**********_________*********\n")
+        print(f"y_pred: {y_pred}")
+        print("\n**********_________*********\n")
+        print(f"y_true: {y_true}")
+        
 
         micro_f1 = f1_score(y_true, y_pred, average="micro", zero_division=0)
         jaccard = jaccard_score(y_true, y_pred, average="micro", zero_division=0)
