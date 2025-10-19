@@ -80,10 +80,13 @@ class Metrics:
             Dict[str, float]: A dictionary containing all computed metrics.
         """
         raw_predictions, labels_ids = eval_pred
-        if isinstance(raw_predictions, tuple):
-            predictions_ids = raw_predictions[0]
-        else:
-            predictions_ids = raw_predictions
+
+        if raw_predictions.ndim == 3:
+            print("***********--------------------*****************")
+            print("Found 3dimensional predictions!, argmaxing")
+            predictions_ids = np.argmax(raw_predictions, axis=-1)
+
+
 
         labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
         predicted_text = self.tokenizer.batch_decode(

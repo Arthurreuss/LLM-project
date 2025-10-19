@@ -17,7 +17,12 @@ rsync -a --exclude '.venv' --exclude '/results/' $HOME/LLM/ $TMPDIR/project/
 mkdir -p $TMPDIR/models/gemma
 rsync -a $HOME/LLM/models_cache/models--google--gemma-3-4b-it/ $TMPDIR/models/gemma/
 
-export GEMMA_PATH="$TMPDIR/models/gemma/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
+export MODEL_PATH="$TMPDIR/models/gemma/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
+
+mkdir -p $TMPDIR/models/UMT5
+rsync -a $HOME/LLM/models_cache/models--google--gemma-3-4b-it/ $TMPDIR/models/gemma/
+
+export MODEL_PATH="$TMPDIR/models/gemma/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
 
 cd $TMPDIR/project
 python -m scripts.finetune --model gemma --peft_type DoRA --lang de

@@ -62,7 +62,7 @@ def train(
 
     if model_key == "gemma":
         model_name = config["gemma_model_name"]
-        model_path = os.getenv("GEMMA_PATH", model_name)
+        model_path = os.getenv("MODEL_PATH", model_name)
         print(f"Loading GEMMA model from: {model_path}")
 
         model = AutoModelForCausalLM.from_pretrained(
@@ -82,7 +82,7 @@ def train(
         )
     elif model_key == "UMT5":  # UMT5
         model_name = config["umt5_model_name"]
-        model_path = os.getenv("UMT5_PATH", model_name)
+        model_path = os.getenv("MODEL_PATH", model_name)
         model = AutoModelForSeq2SeqLM.from_pretrained(
             model_path,
             local_files_only=True,
@@ -131,7 +131,7 @@ def train(
         raise ValueError(f"Unsupported language: {lang}")
 
     hf_train_dataset = HFDataset.from_list(list(train_dataset))
-    hf_eval_dataset = HFDataset.from_list(list(eval_dataset[:100]))
+    hf_eval_dataset = HFDataset.from_list(list(eval_dataset[:10]))
 
     tokenized_train = hf_train_dataset.map(
         processor, batched=True, remove_columns=hf_train_dataset.column_names
@@ -139,6 +139,29 @@ def train(
     tokenized_eval = hf_eval_dataset.map(
         processor, batched=True, remove_columns=hf_eval_dataset.column_names
     )
+
+    # testing dataset   
+
+    if lang == "multi":
+        test_paths = {
+            lang: os.path.join(
+                config["clean_data_dir"], f"{lang}-projections", "test.tsv"
+            )
+            for lang in lang_codes
+        }
+        test_dataset = MultiLanguageDataset(test_paths, emotion_map)
+    elif lang in ["en", "es", "fr", "de", "fi"]:
+        test_path = os.path.join(
+            config["clean_data_dir"], f"{lang}-projections", "test.tsv"
+        )
+        test_dataset = SingleLanguageDataset(test_path, lang, emotion_map)
+    
+    hf_test_dataset = HFDataset.from_list(list(test_dataset))
+    
+    tokenized_test = hf_test_dataset.map(
+        processor, batched=True, remove_columns=hf_test_dataset.column_names
+    )
+
 
     peft_config = get_peft_config(
         model_type=model_name,
@@ -157,7 +180,7 @@ def train(
     # 7. Define Training Arguments
     output_dir = f"results/{model_name}-{peft_type}-{lang}"
 
-    if model_key == "google/umt5-xl":
+    if model_key == "UMT5":
         training_args = Seq2SeqTrainingArguments(
             output_dir=output_dir,
             num_train_epochs=config["num_train_epochs"],
@@ -230,6 +253,13 @@ def train(
     print("\n--- Final Evaluation on Validation Set ---")
     final_metrics = trainer.evaluate()
     print(final_metrics)
+
+    print("\n--- Evaluating Best Model on TEST Set ---")
+    test_results = trainer.predict(tokenized_test)
+    
+    print("Test Metrics:")
+    print(test_results.metrics)
+
 
     # Save the final model
     trainer.save_model(os.path.join(output_dir, "final_model"))

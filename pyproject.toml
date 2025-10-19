@@ -18,4 +18,5 @@ dependencies = [
     "peft>=0.17.1",
     "hf-transfer>=0.1.9",
     "tensorboard>=2.20.0",
+    "bitsandbytes>=0.48.1",
 ]
