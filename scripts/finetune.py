@@ -13,6 +13,7 @@ from transformers import (
     AutoModelForSeq2SeqLM,
     AutoTokenizer,
     DataCollatorForSeq2Seq,
+    EarlyStoppingCallback,
     Seq2SeqTrainer,
     Seq2SeqTrainingArguments,
 )
@@ -186,6 +187,9 @@ def train(
     )
 
     # 8. Define Training Arguments
+    early_stopping_callback = EarlyStoppingCallback(
+        early_stopping_patience=config["early_stopping_patience"]
+    )
     if model_key == "UMT5":
         training_args = Seq2SeqTrainingArguments(
             output_dir=output_dir,
@@ -216,6 +220,7 @@ def train(
             tokenizer=tokenizer,
             data_collator=DataCollatorForSeq2Seq(tokenizer=tokenizer, model=model),
             compute_metrics=metrics_computer.compute_metrics,
+            callbacks=[early_stopping_callback],
         )
     elif model_key == "gemma":
         training_args = SFTConfig(
@@ -243,6 +248,7 @@ def train(
             bf16=True,
             max_grad_norm=1.0,
             disable_tqdm=True,
+            eval_accumulation_steps=config["eval_accumulation_steps"],
         )
         trainer = SFTTrainer(
             model=model,
@@ -251,6 +257,7 @@ def train(
             eval_dataset=hf_eval_dataset,
             compute_metrics=metrics_computer.compute_metrics,
             processing_class=tokenizer,
+            callbacks=[early_stopping_callback],
         )
 
     # 9. Train and Evaluate
