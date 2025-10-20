@@ -232,7 +232,6 @@ def train(
             logging_steps=config["logging_steps"],
             eval_strategy="steps",
             eval_steps=config["eval_steps"],
-            eval_accumulation_steps=config["eval_accumulation_steps"],
             fp16_full_eval=False,
             save_strategy="steps",
             save_steps=config["save_steps"],
@@ -244,7 +243,6 @@ def train(
             bf16=True,
             max_grad_norm=1.0,
             disable_tqdm=True,
-            # assistant_only_loss=True,  # test
         )
         trainer = SFTTrainer(
             model=model,

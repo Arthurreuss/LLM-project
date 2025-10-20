@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --time=1:00:00
 #SBATCH --partition=gpu
-#SBATCH --gpus-per-node=a100:1
+#SBATCH --gres=gpu:a100_40gb:1
 #SBATCH --job-name=both-models-test
 
 # ---------------- Setup ----------------
