@@ -14,6 +14,7 @@ from transformers import (
     AutoTokenizer,
     DataCollatorForSeq2Seq,
     EarlyStoppingCallback,
+    GenerationConfig,
     Seq2SeqTrainer,
     Seq2SeqTrainingArguments,
 )
@@ -46,6 +47,7 @@ def train(
         filename=f"{output_dir}/{run_name}.txt",
         filemode="w",
     )
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
     if torch.cuda.is_available():
         device = "cuda"
@@ -79,6 +81,8 @@ def train(
         )
         tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
         tokenizer.pad_token = tokenizer.eos_token
+        model.config.pad_token_id = tokenizer.eos_token_id
+        model.generation_config = GenerationConfig(max_new_tokens=32)
 
     elif model_key == "UMT5":
         model_name = config["umt5_model_name"]
@@ -154,6 +158,17 @@ def train(
         hf_train_dataset = HFDataset.from_dict(train_dataset.data)
         hf_eval_dataset = HFDataset.from_dict(eval_dataset.data)
         hf_test_dataset = HFDataset.from_dict(test_dataset.data)
+
+        def format_and_tokenize(example):
+            full_text = (
+                f"<s>[INST] {example['prompt']} [/INST] {example['completion']} </s>"
+            )
+            return tokenizer(full_text, truncation=True, max_length=1024)
+
+        # Map the function to pre-tokenize everything
+        tokenized_train_dataset = hf_train_dataset.map(format_and_tokenize)
+        tokenized_eval_dataset = hf_eval_dataset.map(format_and_tokenize)
+        tokenized_test_dataset = hf_test_dataset.map(format_and_tokenize)
     elif model_key == "UMT5":
         hf_train_dataset = HFDataset.from_list(train_dataset.data)
         hf_eval_dataset = HFDataset.from_list(eval_dataset.data)
@@ -209,6 +224,7 @@ def train(
             metric_for_best_model="eval_loss",
             greater_is_better=False,
             predict_with_generate=True,  # Seq2Seq-specific
+            generation_max_length=32,
             report_to=["tensorboard"],
             disable_tqdm=True,
         )
@@ -249,12 +265,13 @@ def train(
             max_grad_norm=1.0,
             disable_tqdm=True,
             eval_accumulation_steps=config["eval_accumulation_steps"],
+            dataloader_num_workers=8,
         )
         trainer = SFTTrainer(
             model=model,
             args=training_args,
-            train_dataset=hf_train_dataset,
-            eval_dataset=hf_eval_dataset,
+            train_dataset=tokenized_train_dataset,
+            eval_dataset=tokenized_eval_dataset,
             compute_metrics=metrics_computer.compute_metrics,
             processing_class=tokenizer,
             callbacks=[early_stopping_callback],

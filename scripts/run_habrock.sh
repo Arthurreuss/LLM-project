@@ -11,7 +11,7 @@ source $HOME/LLM-project/.venv/bin/activate
 
 
 export MODEL_PATH="/home5/s5582253/.cache/huggingface/hub/models--google--gemma-3-4b-it/snapshots/093f9f388b31de276ce2de164bdc2081324b9767"
-python -m scripts.finetune --model gemma --peft_type DoRA --lang de
+#python -m scripts.finetune --model gemma --peft_type DoRA --lang de
 
 export MODEL_PATH="/home5/s5582253/.cache/huggingface/hub/models--google--umt5-xl/snapshots/e02ba7fcf3d6286215043111ee2fc83a9d1f18e2"
 python -m scripts.finetune --model UMT5 --peft_type DoRA --lang de

@@ -39,12 +39,8 @@ class SingleLanguageDataset(Dataset):
                     instruction = self.instructions.get(lang, "en")
                     user_content = f"{instruction}\nSentence: {text}"
 
-                    self.data["prompt"].append(
-                        [{"role": "user", "content": user_content}]
-                    )
-                    self.data["completion"].append(
-                        [{"role": "assistant", "content": text_labels}]
-                    )
+                    self.data["prompt"].append(user_content)
+                    self.data["completion"].append(text_labels)
 
                 elif model_type == "UMT5":
                     instruction = self.instructions.get(lang, "en")
