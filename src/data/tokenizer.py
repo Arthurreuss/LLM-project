@@ -1,4 +1,4 @@
-from typing import Dict, List
+from typing import Dict, List, Tuple, Union
 
 from transformers import PreTrainedTokenizer
 
@@ -29,6 +29,8 @@ class TokenizerProcessor:
         """Processes a batch of data from the dataset."""
         if self.model_type == "encoder_decoder":
             return self._process_encoder_decoder(batch)
+        elif self.model_type == "decoder_only":
+            return self._process_decoder_only(batch)
         else:
             raise ValueError(f"Unknown model_type: {self.model_type}")
 
@@ -43,8 +45,19 @@ class TokenizerProcessor:
         )
 
         labels = self.tokenizer(
-            batch["labels"], max_length=32, padding="max_length", truncation=True
+            batch["labels"],
+            max_length=32,
+            padding="max_length",
+            truncation=True,
         )
 
         model_inputs["labels"] = labels["input_ids"]
         return model_inputs
+
+    def _process_decoder_only(self, batch):
+        return self.tokenizer(
+            batch["text"],
+            max_length=self.max_length,
+            truncation=True,
+            padding="max_length",
+        )

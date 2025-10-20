@@ -1,7 +1,9 @@
 import logging
+import re
 from typing import Dict, List, Tuple
 
 import numpy as np
+import torch
 from sklearn.metrics import (
     classification_report,
     f1_score,
@@ -25,9 +27,15 @@ class Metrics:
         """
         self.tokenizer = tokenizer
         self.valid_emotions = valid_emotions
-        # Init with all possible labels to one-hot encode later
         self.mlb = MultiLabelBinarizer(classes=valid_emotions)
         self.mlb.fit([valid_emotions])
+        self.pattern = re.compile(
+            r"\b(" + "|".join(map(re.escape, self.valid_emotions)) + r")\b",
+            re.IGNORECASE,
+        )
+
+        self._decoded_predictions = []
+        self._decoded_labels = []
 
     def _parse_model_predictions(self, text_list: List[str]) -> List[List[str]]:
         """
@@ -41,13 +49,12 @@ class Metrics:
             List[List[str]]: A list of lists, where each inner list contains the parsed emotion labels.
         """
         parsed_predictions = []
-        for text in text_list:
-            found_labels = []
-            lower_text = text.lower()
-            for emotion in self.valid_emotions:
-                if emotion in lower_text:
-                    found_labels.append(emotion)
-            parsed_predictions.append(found_labels)
+        for t in text_list:
+            # Lowercase and remove prompt / special tokens / punctuation
+            clean = re.sub(r"<.*?>|\[/?inst\]|</?s>|\\n|[/\\]", " ", t.lower())
+            clean = re.sub(r"[^a-zäöüß\s]", " ", clean)
+            matches = self.pattern.findall(clean)
+            parsed_predictions.append(matches)
         return parsed_predictions
 
     def _parse_ground_truth(self, text_list: List[str]) -> List[List[str]]:
@@ -62,62 +69,84 @@ class Metrics:
         """
         parsed_ground_truth = []
         for text in text_list:
-            # Split by comma and strip any whitespace
-            labels = [label.strip() for label in text.split(",") if label.strip()]
-            parsed_ground_truth.append(labels)
+            if not isinstance(text, str):
+                text = str(text)
+            clean = text.lower()
+            clean = re.sub(r"<.*?>|\[/?inst\]|</?s>|\\n", " ", clean)
+            clean = re.sub(r"[^a-zäöüß\s,]", " ", clean)
+
+            labels = self.pattern.findall(clean)
+            parsed_ground_truth.append(labels if labels else [])
         return parsed_ground_truth
 
     def compute_metrics(
-        self, eval_pred: Tuple[np.ndarray, np.ndarray], parse_predictions: bool = True
+        self,
+        eval_pred: Tuple[np.ndarray, np.ndarray],
+        parse_predictions: bool = True,
+        compute_result: bool = True,
     ) -> Dict[str, float]:
         """
-        The main evaluation function. Takes model predictions and labels and returns a dict of metrics.
-
-        Args:
-            eval_pred (Tuple[np.ndarray, np.ndarray]): Tuple of model predictions and labels.
-            parse_predictions (bool): If true, parses model predictions for labels.
-
-        Returns:
-            Dict[str, float]: A dictionary containing all computed metrics.
+        Memory-safe metric computation for batch_eval_metrics=True.
+        Accumulates decoded text per batch and computes metrics once at the end.
         """
         predictions_ids, labels_ids = eval_pred
 
+        if isinstance(predictions_ids, torch.Tensor):
+            predictions_ids = predictions_ids.detach().cpu().numpy()
+        if isinstance(labels_ids, torch.Tensor):
+            labels_ids = labels_ids.detach().cpu().numpy()
+
+        if isinstance(predictions_ids, (tuple, list)) and isinstance(
+            predictions_ids[0], np.ndarray
+        ):
+            predictions_ids = predictions_ids[0]
+
+        predictions_ids = np.array(predictions_ids)
+        labels_ids = np.array(labels_ids)
         if predictions_ids.ndim == 3:
             predictions_ids = np.argmax(predictions_ids, axis=-1)
 
-        # why do we need this for the predictions?
+        # --- Replace ignored tokens ---
         predictions_ids[predictions_ids == -100] = self.tokenizer.pad_token_id
         labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
-        predicted_text = self.tokenizer.batch_decode(
+
+        # --- Decode to text ---
+        batch_pred = self.tokenizer.batch_decode(
             predictions_ids, skip_special_tokens=True
         )
-        ground_truth_text = self.tokenizer.batch_decode(
-            labels_ids, skip_special_tokens=True
-        )
-        logging.info("-" * 20 + "\n")
-        logging.info(f"Predicted text: {predicted_text}")
+        batch_true = self.tokenizer.batch_decode(labels_ids, skip_special_tokens=True)
 
+        # --- Accumulate decoded batches (cheap) ---
+        self._decoded_predictions.extend(batch_pred)
+        self._decoded_labels.extend(batch_true)
+
+        # --- If not last batch, return empty dict ---
+        if not compute_result:
+            return {}
+
+        # --- Final aggregation ---
+        predicted_text = self._decoded_predictions
+        logging.info(f"Sample Predictions: {predicted_text[:5]}")
+        ground_truth_text = self._decoded_labels
+        logging.info(f"Sample Ground Truth: {ground_truth_text[:5]}")
+
+        self._decoded_predictions, self._decoded_labels = [], []  # free memory
+
+        # --- Parse and compute metrics ---
         if parse_predictions:
             parsed_predictions = self._parse_model_predictions(predicted_text)
-        else:  # comma separated values -> list
+        else:
             parsed_predictions = self._parse_ground_truth(predicted_text)
 
+        logging.info(f"Parsed Predictions: {parsed_predictions[:5]}")
         parsed_ground_truth = self._parse_ground_truth(ground_truth_text)
+        logging.info(f"Parsed Ground Truth: {parsed_ground_truth[:5]}")
 
-        logging.info("-" * 20 + "\n")
-        logging.info(f"parsed_predictions: {parsed_predictions}")
-        logging.info("-" * 20 + "\n")
-        logging.info(f"parsed_ground_truth: {parsed_ground_truth}")
-        logging.info("Eval_done" + "-" * 40 + "\n")
-
-        # One hot encode for sklearn metrics
-        # If invalid labels are in 'parsed_predictions' those should be silently ignored
         y_pred = self.mlb.transform(parsed_predictions)
         y_true = self.mlb.transform(parsed_ground_truth)
 
         micro_f1 = f1_score(y_true, y_pred, average="micro", zero_division=0)
         jaccard = jaccard_score(y_true, y_pred, average="micro", zero_division=0)
-
         macro_f1 = f1_score(y_true, y_pred, average="macro", zero_division=0)
         hamming = hamming_loss(y_true, y_pred)
         precision_micro = precision_score(
@@ -147,15 +176,14 @@ class Metrics:
             output_dict=True,
             zero_division=0,
         )
-
         for emotion in self.valid_emotions:
             if emotion in report:
                 results[f"f1_{emotion}"] = report[emotion]["f1-score"]
                 results[f"precision_{emotion}"] = report[emotion]["precision"]
                 results[f"recall_{emotion}"] = report[emotion]["recall"]
             else:
-                results[f"f1_{emotion}"] = 0.0
-                results[f"precision_{emotion}"] = 0.0
-                results[f"recall_{emotion}"] = 0.0
+                results[f"f1_{emotion}"] = results[f"precision_{emotion}"] = results[
+                    f"recall_{emotion}"
+                ] = 0.0
 
         return results

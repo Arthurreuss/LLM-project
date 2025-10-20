@@ -2,11 +2,12 @@ import csv
 import random
 from typing import Dict, Literal
 
+import pandas as pd
 from torch.utils.data import Dataset
 
 
 class SingleLanguageDataset(Dataset):
-    """Loads and processes a single-language TSV file."""
+    """Loads a single-language TSV dataset of format: <text>\t<labels>"""
 
     def __init__(
         self,
@@ -19,42 +20,51 @@ class SingleLanguageDataset(Dataset):
         self.lang = lang
         self.model_type = model_type
         self.instructions = instructions
+        self.data = []
+
+        df = pd.read_csv(
+            path, sep="\t", header=None, names=["text", "labels"], quoting=3
+        )
+        df = df.dropna(subset=["text", "labels"])
+
         if model_type == "gemma":
-            self.data = {"prompt": [], "completion": []}
-        elif model_type == "UMT5":
-            self.data = []
+            instruction = self.instructions.get(lang, "en")
+            for _, row in df.iterrows():
+                text = str(row["text"]).strip().replace("\t", " ").replace("\n", " ")
+                label_ids = [
+                    int(x) for x in str(row["labels"]).split(",") if x.strip().isdigit()
+                ]
+                label_names = [emotion_map[i] for i in label_ids if i in emotion_map]
+                label_str = ", ".join(label_names)
 
-        with open(path, "r", encoding="utf-8") as f:
-            reader = csv.reader(f, delimiter="\t")
-            for row in reader:
-                if not row:
-                    continue
-                text, numeric_labels_str = row[0].strip(), row[1].strip()
-
-                text_labels = ", ".join(
-                    [emotion_map[int(l.strip())] for l in numeric_labels_str.split(",")]
+                self.data.append(
+                    {
+                        "prompt": (
+                            "<start_of_turn>user\n"
+                            f"{instruction}:\nSentence: {text}\n"
+                            "<end_of_turn>\n"
+                            "<start_of_turn>model\n"
+                        ),
+                        "completion": f"{label_str}\n<end_of_turn>",
+                    }
                 )
 
-                if model_type == "gemma":
-                    instruction = self.instructions.get(lang, "en")
-                    user_content = f"{instruction}\nSentence: {text}"
-
-                    self.data["prompt"].append(
-                        [{"role": "user", "content": user_content}]
-                    )
-                    self.data["completion"].append(
-                        [{"role": "assistant", "content": text_labels}]
-                    )
-
-                elif model_type == "UMT5":
-                    instruction = self.instructions.get(lang, "en")
-                    self.data.append(
-                        {"input": instruction + text, "labels": text_labels}
-                    )
+        elif model_type == "UMT5":
+            instruction = self.instructions.get(lang, "en")
+            for _, row in df.iterrows():
+                text = str(row["text"]).strip().replace("\t", " ").replace("\n", " ")
+                label_ids = [
+                    int(x) for x in str(row["labels"]).split(",") if x.strip().isdigit()
+                ]
+                label_names = [emotion_map[i] for i in label_ids if i in emotion_map]
+                label_str = ", ".join(label_names)
+                self.data.append(
+                    {"input": f"{instruction} {text}", "labels": label_str}
+                )
 
 
 class MultiLanguageDataset(Dataset):
-    """Aggregates multiple SingleLanguageDataset objects."""
+    """Aggregates multiple SingleLanguageDataset objects into one."""
 
     def __init__(
         self,
@@ -65,25 +75,11 @@ class MultiLanguageDataset(Dataset):
         seed: int = 42,
     ):
         self.langs = list(lang_paths.keys())
-        if model_type == "gemma":
-            self.data = {"prompt": [], "completion": []}
-            for lang, path in lang_paths.items():
-                lang_dataset = SingleLanguageDataset(
-                    path, lang, emotion_map, model_type, instructions
-                )
-                self.data["prompt"].extend(lang_dataset.data["prompt"])
-                self.data["completion"].extend(lang_dataset.data["completion"])
-                combined_list = list(zip(self.data["prompt"], self.data["completion"]))
-                random.shuffle(combined_list)
-                prompts, completions = zip(*combined_list)
-                self.data["prompt"] = list(prompts)
-                self.data["completion"] = list(completions)
-
-        elif model_type == "UMT5":
-            self.data = []
-            for lang, path in lang_paths.items():
-                lang_dataset = SingleLanguageDataset(
-                    path, lang, emotion_map, model_type, instructions
-                )
-                self.data.extend(lang_dataset.data)
-                random.Random(seed).shuffle(self.data)
+        rng = random.Random(seed)
+        self.data = []
+        for lang, path in lang_paths.items():
+            ds = SingleLanguageDataset(
+                path, lang, emotion_map, model_type, instructions
+            )
+            self.data.extend(ds.data)
+        rng.shuffle(self.data)
