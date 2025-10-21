@@ -135,15 +135,14 @@ class Metrics:
             "precision_macro": precision_macro,
             "recall_macro": recall_macro,
         }
-        report = {}
-        if len(ground_truth_text) < 300:
-            report = classification_report(
-                y_true,
-                y_pred,
-                target_names=self.valid_emotions,
-                output_dict=True,
-                zero_division=0,
-            )
+
+        report = classification_report(
+            y_true,
+            y_pred,
+            target_names=self.valid_emotions,
+            output_dict=True,
+            zero_division=0,
+        )
 
         for emotion in self.valid_emotions:
             if emotion in report:
@@ -154,5 +153,5 @@ class Metrics:
                 results[f"f1_{emotion}"] = 0.0
                 results[f"precision_{emotion}"] = 0.0
                 results[f"recall_{emotion}"] = 0.0
-
+        logging.info(f"Results :\n{results}")
         return results
