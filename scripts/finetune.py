@@ -14,7 +14,6 @@ from transformers import (
     AutoTokenizer,
     DataCollatorForSeq2Seq,
     EarlyStoppingCallback,
-    GenerationConfig,
     Seq2SeqTrainer,
     Seq2SeqTrainingArguments,
 )
@@ -82,7 +81,6 @@ def train(
         tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
         tokenizer.pad_token = tokenizer.eos_token
         model.config.pad_token_id = tokenizer.eos_token_id
-        model.generation_config = GenerationConfig(max_new_tokens=32)
 
     elif model_key == "UMT5":
         model_name = config["umt5_model_name"]
@@ -163,7 +161,7 @@ def train(
             full_text = (
                 f"<s>[INST] {example['prompt']} [/INST] {example['completion']} </s>"
             )
-            return tokenizer(full_text, truncation=True, max_length=1024)
+            return tokenizer(full_text, truncation=True, max_length=256)
 
         # Map the function to pre-tokenize everything
         tokenized_train_dataset = hf_train_dataset.map(format_and_tokenize)
@@ -205,6 +203,7 @@ def train(
     early_stopping_callback = EarlyStoppingCallback(
         early_stopping_patience=config["early_stopping_patience"]
     )
+
     if model_key == "UMT5":
         training_args = Seq2SeqTrainingArguments(
             output_dir=output_dir,
@@ -265,7 +264,6 @@ def train(
             max_grad_norm=1.0,
             disable_tqdm=True,
             eval_accumulation_steps=config["eval_accumulation_steps"],
-            dataloader_num_workers=8,
         )
         trainer = SFTTrainer(
             model=model,
@@ -286,7 +284,7 @@ def train(
         test_results = trainer.predict(tokenized_test)
     elif model_key == "gemma":
         test_set = trainer._prepare_dataset(
-            hf_test_dataset,
+            tokenized_test_dataset,
             tokenizer,
             training_args,
             training_args.packing,

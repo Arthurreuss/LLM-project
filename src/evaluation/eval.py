@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Dict, List, Tuple
 
 import numpy as np
@@ -28,6 +29,7 @@ class Metrics:
         # Init with all possible labels to one-hot encode later
         self.mlb = MultiLabelBinarizer(classes=valid_emotions)
         self.mlb.fit([valid_emotions])
+        self.pattern = re.compile(r"\b(" + "|".join(self.valid_emotions) + r")\b")
 
     def _parse_model_predictions(self, text_list: List[str]) -> List[List[str]]:
         """
@@ -40,14 +42,8 @@ class Metrics:
         Returns:
             List[List[str]]: A list of lists, where each inner list contains the parsed emotion labels.
         """
-        parsed_predictions = []
-        for text in text_list:
-            found_labels = []
-            lower_text = text.lower()
-            for emotion in self.valid_emotions:
-                if emotion in lower_text:
-                    found_labels.append(emotion)
-            parsed_predictions.append(found_labels)
+        parsed_predictions = [self.pattern.findall(t.lower()) for t in text_list]
+
         return parsed_predictions
 
     def _parse_ground_truth(self, text_list: List[str]) -> List[List[str]]:
@@ -139,14 +135,15 @@ class Metrics:
             "precision_macro": precision_macro,
             "recall_macro": recall_macro,
         }
-
-        report = classification_report(
-            y_true,
-            y_pred,
-            target_names=self.valid_emotions,
-            output_dict=True,
-            zero_division=0,
-        )
+        report = {}
+        if len(ground_truth_text) < 300:
+            report = classification_report(
+                y_true,
+                y_pred,
+                target_names=self.valid_emotions,
+                output_dict=True,
+                zero_division=0,
+            )
 
         for emotion in self.valid_emotions:
             if emotion in report:
