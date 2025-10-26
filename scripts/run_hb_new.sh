@@ -3,6 +3,7 @@
 #SBATCH --partition=gpu
 #SBATCH --gpus-per-node=a100:1
 #SBATCH --job-name=gemma-umt5-train-test
+#SBATCH --mem=128000
 
 module --force purge
 module load Python/3.12.3-GCCcore-13.3.0
