@@ -2,10 +2,15 @@
 import csv
 from collections import Counter, defaultdict
 from pathlib import Path
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import matplotlib.pyplot as plt
 
-from src.utils.load_config import load_config
+from src.config import load_config
 
 
 def load_label_counts(data_dir: str):
@@ -84,6 +89,6 @@ def plot_distribution(
 
 if __name__ == "__main__":
     cfg = load_config()
-    emotion_map = cfg["dataset"]["emotion_map"]
+    emotion_map = cfg.dataset.emotion_map
     label_counts, all_labels = load_label_counts("dataset/clean")
     plot_distribution(label_counts, all_labels, "plots/label_distribution", emotion_map)

@@ -2,13 +2,18 @@ import csv
 import logging
 import random
 from pathlib import Path
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from sklearn.model_selection import train_test_split
 
-from src.utils.load_config import load_config
+from src.config import ProjectConfig, load_config
 
 
-def preprocess_tsv(cfg, input_file: str, output_dir: str):
+def preprocess_tsv(cfg: ProjectConfig, input_file: str, output_dir: str):
     input_file = Path(input_file)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -49,23 +54,24 @@ def preprocess_tsv(cfg, input_file: str, output_dir: str):
 
     labels_only = [label.split(",")[0].strip() for _, label in cleaned_rows]
 
+    split_ratios = cfg.dataset.split
     train_rows, temp_rows, y_train, y_temp = train_test_split(
         cleaned_rows,
         labels_only,
-        test_size=cfg["dataset"]["split"]["val"] + cfg["dataset"]["split"]["test"],
-        random_state=cfg["seed"],
+        test_size=split_ratios["val"] + split_ratios["test"],
+        random_state=cfg.seed,
         stratify=labels_only,
     )
 
-    val_ratio = cfg["dataset"]["split"]["val"] / (
-        cfg["dataset"]["split"]["val"] + cfg["dataset"]["split"]["test"]
+    val_ratio = split_ratios["val"] / (
+        split_ratios["val"] + split_ratios["test"]
     )
 
     val_rows, test_rows, y_val, y_test = train_test_split(
         temp_rows,
         y_temp,
         test_size=(1 - val_ratio),
-        random_state=cfg["seed"],
+        random_state=cfg.seed,
         stratify=y_temp,
     )
 
@@ -80,7 +86,7 @@ def preprocess_tsv(cfg, input_file: str, output_dir: str):
     logging.info("-" * 40)
 
 
-def preprocess_data(cfg, data_dir: str, output_dir: str):
+def preprocess_data(cfg: ProjectConfig, data_dir: str, output_dir: str):
     input_dir = Path(data_dir)
     output_dir = Path(output_dir)
     for tsv_file in input_dir.glob("*.tsv"):
