@@ -126,16 +126,18 @@ def build_metrics_fn(
         if predictions.ndim == 3:
             predictions = predictions.argmax(axis=-1)
 
+
         predictions[predictions == -100] = pad_token_id
         labels_np[labels_np == -100] = pad_token_id
 
+
+
         decoded_predictions = decode(predictions)
         decoded_labels = decode(labels_np)
-        print(f"\n Decoded predictions: {decoded_predictions}")
-        print(f"\n Decoded labels: {decoded_labels}")
 
         parsed_pred = parse_predictions(decoded_predictions)
         parsed_true = parse_targets(decoded_labels)
+
 
         y_pred = mlb.transform(parsed_pred)
         y_true = mlb.transform(parsed_true)

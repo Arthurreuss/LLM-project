@@ -34,18 +34,32 @@ def add_chat_template_column(
     dataset: Dataset,
     tokenizer: PreTrainedTokenizerBase,
 ) -> Dataset:
-    """Add a `text` column containing chat-formatted prompts for decoder-only models."""
+    """Add prompt/completion fields for decoder-only training."""
 
     def format_example(example):
-        messages = [
+        conversation = [
             {"role": "user", "content": example["input_text"]},
             {"role": "assistant", "content": example["target_text"]},
         ]
+        prompt_text = tokenizer.apply_chat_template(
+            conversation[:-1],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        assistant_reply = conversation[-1]["content"]
+        eos = tokenizer.eos_token or ""
+        completion_text = assistant_reply + eos
+
         example["text"] = tokenizer.apply_chat_template(
-            messages,
+            conversation,
             tokenize=False,
             add_generation_prompt=False,
         )
+        example["prompt"] = prompt_text
+        example["completion"] = completion_text
         return example
 
-    return dataset.map(format_example, remove_columns=["language", "emotions"])
+    return dataset.map(
+        format_example,
+        remove_columns=["language", "emotions"]
+    )
