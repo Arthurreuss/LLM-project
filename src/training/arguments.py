@@ -35,6 +35,7 @@ def build_seq2seq_args(
         disable_tqdm=True,
         report_to=["tensorboard"],
         batch_eval_metrics=True,
+        remove_unused_columns=False
     )
 
 
@@ -73,4 +74,5 @@ def build_sft_args(
         packing=False,
         batch_eval_metrics=True,
         completion_only_loss=True,
+        remove_unused_columns=False
     )
