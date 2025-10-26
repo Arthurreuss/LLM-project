@@ -32,6 +32,7 @@ def run_training(
     config = load_config(config_path)
     set_seed(config.seed)
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    device = 'cuda' if torch.cuda.is_available() else ('mps' if torch.backends.mps.is_available() else 'cpu')
 
     model_key_lower = model_key.lower()
     adapter_lower = adapter_type.lower()
@@ -47,6 +48,7 @@ def run_training(
         architecture=architecture,
         load_in_4bit=True,
         local_files_only=local_only,
+        device=device
     )
     peft_config = build_peft_config(
         model_name=model_name,

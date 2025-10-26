@@ -20,9 +20,10 @@ def load_backbone(
     architecture: Architecture,
     load_in_4bit: bool = True,
     local_files_only: bool = True,
+    device: str = 'cpu'
 ) -> Backbone:
 
-    if torch.cuda.is_available():
+    if device == 'cuda':
         from transformers import BitsAndBytesConfig
         torch_dtype = torch.bfloat16
         quantization_config = BitsAndBytesConfig(load_in_4bit=load_in_4bit)
@@ -35,11 +36,11 @@ def load_backbone(
     model_cls = AutoModelForSeq2SeqLM if architecture == "seq2seq" else AutoModelForCausalLM
     model = model_cls.from_pretrained(
         model_name,
-        device_map="auto",
         dtype=torch_dtype,
         quantization_config=quantization_config,
         local_files_only=local_files_only,
     )
+    model.to(device)
 
     tokenizer = AutoTokenizer.from_pretrained(
         model_name,
