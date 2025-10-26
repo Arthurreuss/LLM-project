@@ -3,6 +3,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 from typing import Dict
+import json
 
 import torch
 from datasets import DatasetDict
@@ -93,7 +94,12 @@ def run_training(
             early_stopping,
         )
 
-    backbone.tokenizer.save_pretrained(str(output_dir / "final_model"))
+    out_path = output_dir / "test_metrics.json"
+    backbone.tokenizer.save_pretrained(str(out_path))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w") as f:
+        json.dump(results, f, indent=2)
+
     return results
 
 
