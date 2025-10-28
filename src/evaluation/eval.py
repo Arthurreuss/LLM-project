@@ -107,11 +107,9 @@ class Metrics:
             if predictions_ids.ndim == 3:
                 predictions_ids = np.argmax(predictions_ids, axis=-1)
 
-            # --- Replace ignored tokens ---
             predictions_ids[predictions_ids == -100] = self.tokenizer.pad_token_id
             labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
 
-            # --- Decode to text ---
             batch_pred = self.tokenizer.batch_decode(
                 predictions_ids, skip_special_tokens=True
             )
@@ -119,15 +117,12 @@ class Metrics:
                 labels_ids, skip_special_tokens=True
             )
 
-            # --- Accumulate decoded batches (cheap) ---
             self._decoded_predictions.extend(batch_pred)
             self._decoded_labels.extend(batch_true)
 
-        # --- If not last batch, return empty dict ---
         if not compute_result:
             return {}
 
-        # --- Final aggregation ---
         predicted_text = self._decoded_predictions
         logging.info(f"Sample Predictions: {predicted_text[:5]}")
         ground_truth_text = self._decoded_labels
@@ -135,7 +130,6 @@ class Metrics:
 
         self._decoded_predictions, self._decoded_labels = [], []  # free memory
 
-        # --- Parse and compute metrics ---
         if parse_predictions:
             parsed_predictions = self._parse_model_predictions(predicted_text)
         else:

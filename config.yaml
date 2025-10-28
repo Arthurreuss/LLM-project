@@ -21,18 +21,19 @@ dataset:
   instructions:
     en: "Identify the emotions expressed in the sentence: "
     de: "Erkenne die in dem Satz ausgedrückten Emotionen: "
+    test: "Erkenne die in dem Satz ausgedrückten Emotionen: "
     es: "Identifica las emociones expresadas en la oración: "
     fr: "Identifie les émotions exprimées dans la phrase: "
     fi: "Tunnista lauseessa ilmaistut tunteet: "
 
-# Hyperparams
+
 num_train_epochs: 40
 learning_rate: 0.0004
-per_device_train_batch_size: 10
-per_device_eval_batch_size: 10
+per_device_train_batch_size: 16
+per_device_eval_batch_size: 16
 weight_decay: 0.01
 warmup_ratio: 0.05
-logging_steps: 10
+logging_steps: 1
 save_steps: 200
 eval_steps: 200
 eval_accumulation_steps: 1

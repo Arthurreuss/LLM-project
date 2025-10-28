@@ -16,3 +16,7 @@ test.py
 *.png
 /plot/
 /results*
+/dummy_output
+/dataset
+/plots
+/test

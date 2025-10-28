@@ -74,6 +74,9 @@ class SingleLanguageDataset(Dataset):
     def __getitem__(self, idx):
         return self.data[idx]
 
+    def __len__(self):
+        return len(self.data)
+
 
 class MultiLanguageDataset(Dataset):
     """Aggregates multiple SingleLanguageDataset objects into one."""

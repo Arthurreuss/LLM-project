@@ -57,17 +57,23 @@ def load_and_tokenize_datasets(
     tokenized_train = HFDataset.from_list(train_dataset.data).map(
         processor,
         batched=True,
-        remove_columns=["text"] if model_key == "gemma" else ["input", "labels"],
+        remove_columns=(
+            ["prompt", "completion"] if model_key == "gemma" else ["input", "labels"]
+        ),
     )
     tokenized_eval = HFDataset.from_list(eval_dataset.data).map(
         processor,
         batched=True,
-        remove_columns=["text"] if model_key == "gemma" else ["input", "labels"],
+        remove_columns=(
+            ["prompt", "completion"] if model_key == "gemma" else ["input", "labels"]
+        ),
     )
     tokenized_test = HFDataset.from_list(test_dataset.data).map(
         processor,
         batched=True,
-        remove_columns=["text"] if model_key == "gemma" else ["input", "labels"],
+        remove_columns=(
+            ["prompt", "completion"] if model_key == "gemma" else ["input", "labels"]
+        ),
     )
 
     return tokenized_train, tokenized_eval, tokenized_test
@@ -179,7 +185,6 @@ def create_trainer(
             fp16=False,
             bf16=True,
             fp16_full_eval=False,
-            save_total_limit=1,
             max_grad_norm=1.0,
             eval_accumulation_steps=config["eval_accumulation_steps"],
             batch_eval_metrics=True,
@@ -292,11 +297,10 @@ def train(
 
     # 10. Evaluate on Test Set
     logging.info("\n--- Evaluating Best Model on TEST Set ---")
-    test_results = (
-        trainer.predict(tokenized_test).metrics
-        if model_key == "UMT5"
-        else trainer.evaluate(eval_dataset=tokenized_test, metric_key_prefix="test")
+    test_results = trainer.evaluate(
+        eval_dataset=tokenized_test, metric_key_prefix="test"
     )
+
     logging.info(f"Test Metrics: {test_results}")
 
     # 11. Save final model
@@ -312,7 +316,7 @@ def main():
     parser.add_argument(
         "--lang",
         type=str,
-        choices=["multi", "en", "es", "fr", "de", "fi"],
+        choices=["multi", "en", "es", "fr", "de", "fi", "test"],
         required=True,
     )
     args = parser.parse_args()

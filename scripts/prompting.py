@@ -3,6 +3,7 @@ import os
 from collections import defaultdict
 
 import torch
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline
 
@@ -23,7 +24,10 @@ logging.basicConfig(
 )
 
 prompts = {
-    "zero_shot": "Identify the emotion(s) expressed in the follwing sentence:",
+    "zero_shot": (
+        "Identify the emotion(s) expressed in the follwing sentence:\n"
+        "Answer concisly \n"
+    ),
     "few_shot": (
         "Examples:\n"
         'A: "Stop touching my stuff!" → Anger\n'
@@ -56,7 +60,6 @@ fr_dataset = SingleLanguageDataset(
 )
 
 
-# Determine available device
 if torch.backends.mps.is_available():
     device = torch.device("mps")
     torch_dtype = torch.float32
@@ -71,10 +74,8 @@ tokenizer = AutoTokenizer.from_pretrained(local_model_path)
 model = AutoModelForCausalLM.from_pretrained(local_model_path, torch_dtype=torch_dtype)
 model.to(device)
 
-# Step 2: Strategy stacking order
 strategy_order = ["zero_shot", "few_shot", "structured", "instruction_based"]
 
-# Step 3: Initialize Metrics
 metrics = Metrics(
     tokenizer,
     valid_emotions=[
@@ -89,36 +90,31 @@ metrics = Metrics(
     ],
 )
 
-# Step 4: Prepare containers
 results = defaultdict(list)
 datasets = {"en": en_dataset, "de": de_dataset, "fr": fr_dataset}
-if device.type != "mps":
-    generator = pipeline(
-        "text-generation",
-        model=model,
-        tokenizer=tokenizer,
-        device=0 if device.type == "cuda" else -1,
-    )
 
 
-# Step 5: Inference loop
 for lang, dataset in datasets.items():
     for strategy_count in range(1, len(strategy_order) + 1):
         used_strategies = strategy_order[:strategy_count]
-        prompt_prefix = "\n\n".join(prompts[s] for s in used_strategies)
+        prompt_prefix = "\n".join(prompts[s] for s in used_strategies)
 
         preds, gts = [], []
+        dataloader = DataLoader(dataset, batch_size=8)
+        for batch in tqdm(dataloader, desc=f"{lang}-{'+'.join(used_strategies)}"):
 
-        for text, label in tqdm(dataset, desc=f"{lang}-{'+'.join(used_strategies)}"):
-            prompt = f"{prompt_prefix}\n\n{text}"
+            texts, labels = batch
 
-            if device.type != "mps":
-                outputs = generator(
-                    prompt, max_new_tokens=100, do_sample=True, temperature=0.7
-                )
-                gen_text = outputs[0]["generated_text"]
-            else:
-                inputs = tokenizer(prompt, return_tensors="pt").to(device)
+            full_prompts = [f"{prompt_prefix}\n\n{text}" for text in texts]
+
+            inputs = tokenizer(
+                full_prompts,
+                return_tensors="pt",
+                padding=True,
+                truncation=True,
+            ).to(device)
+
+            with torch.no_grad():
                 output_ids = model.generate(
                     **inputs,
                     max_new_tokens=100,
@@ -126,10 +122,11 @@ for lang, dataset in datasets.items():
                     temperature=0.7,
                     pad_token_id=tokenizer.eos_token_id,
                 )
-                gen_text = tokenizer.decode(output_ids[0], skip_special_tokens=True)
 
-            preds.append(gen_text)
-            gts.append(label)
+            decoded_preds = tokenizer.batch_decode(output_ids, skip_special_tokens=True)
+
+            preds.extend(decoded_preds)
+            gts.extend(labels)
 
         metrics._decoded_predictions = preds
         metrics._decoded_labels = gts
