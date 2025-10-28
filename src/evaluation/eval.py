@@ -81,7 +81,7 @@ class Metrics:
 
     def compute_metrics(
         self,
-        eval_pred: Tuple[np.ndarray, np.ndarray],
+        eval_pred: Tuple[np.ndarray, np.ndarray] = None,
         parse_predictions: bool = True,
         compute_result: bool = True,
     ) -> Dict[str, float]:
@@ -89,36 +89,39 @@ class Metrics:
         Memory-safe metric computation for batch_eval_metrics=True.
         Accumulates decoded text per batch and computes metrics once at the end.
         """
-        predictions_ids, labels_ids = eval_pred
+        if eval_pred is not None:
+            predictions_ids, labels_ids = eval_pred
 
-        if isinstance(predictions_ids, torch.Tensor):
-            predictions_ids = predictions_ids.detach().cpu().numpy()
-        if isinstance(labels_ids, torch.Tensor):
-            labels_ids = labels_ids.detach().cpu().numpy()
+            if isinstance(predictions_ids, torch.Tensor):
+                predictions_ids = predictions_ids.detach().cpu().numpy()
+            if isinstance(labels_ids, torch.Tensor):
+                labels_ids = labels_ids.detach().cpu().numpy()
 
-        if isinstance(predictions_ids, (tuple, list)) and isinstance(
-            predictions_ids[0], np.ndarray
-        ):
-            predictions_ids = predictions_ids[0]
+            if isinstance(predictions_ids, (tuple, list)) and isinstance(
+                predictions_ids[0], np.ndarray
+            ):
+                predictions_ids = predictions_ids[0]
 
-        predictions_ids = np.array(predictions_ids)
-        labels_ids = np.array(labels_ids)
-        if predictions_ids.ndim == 3:
-            predictions_ids = np.argmax(predictions_ids, axis=-1)
+            predictions_ids = np.array(predictions_ids)
+            labels_ids = np.array(labels_ids)
+            if predictions_ids.ndim == 3:
+                predictions_ids = np.argmax(predictions_ids, axis=-1)
 
-        # --- Replace ignored tokens ---
-        predictions_ids[predictions_ids == -100] = self.tokenizer.pad_token_id
-        labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
+            # --- Replace ignored tokens ---
+            predictions_ids[predictions_ids == -100] = self.tokenizer.pad_token_id
+            labels_ids[labels_ids == -100] = self.tokenizer.pad_token_id
 
-        # --- Decode to text ---
-        batch_pred = self.tokenizer.batch_decode(
-            predictions_ids, skip_special_tokens=True
-        )
-        batch_true = self.tokenizer.batch_decode(labels_ids, skip_special_tokens=True)
+            # --- Decode to text ---
+            batch_pred = self.tokenizer.batch_decode(
+                predictions_ids, skip_special_tokens=True
+            )
+            batch_true = self.tokenizer.batch_decode(
+                labels_ids, skip_special_tokens=True
+            )
 
-        # --- Accumulate decoded batches (cheap) ---
-        self._decoded_predictions.extend(batch_pred)
-        self._decoded_labels.extend(batch_true)
+            # --- Accumulate decoded batches (cheap) ---
+            self._decoded_predictions.extend(batch_pred)
+            self._decoded_labels.extend(batch_true)
 
         # --- If not last batch, return empty dict ---
         if not compute_result:

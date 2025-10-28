@@ -14,8 +14,8 @@ class SingleLanguageDataset(Dataset):
         path: str,
         lang: str,
         emotion_map: Dict[int, str],
-        model_type: Literal["gemma", "UMT5"],
-        instructions: Dict[str, str],
+        model_type: Literal["gemma", "UMT5"] = None,
+        instructions: Dict[str, str] = None,
     ):
         self.lang = lang
         self.model_type = model_type
@@ -61,6 +61,18 @@ class SingleLanguageDataset(Dataset):
                 self.data.append(
                     {"input": f"{instruction} {text}", "labels": label_str}
                 )
+        else:
+            for _, row in df.iterrows():
+                text = str(row["text"]).strip().replace("\t", " ").replace("\n", " ")
+                label_ids = [
+                    int(x) for x in str(row["labels"]).split(",") if x.strip().isdigit()
+                ]
+                label_names = [emotion_map[i] for i in label_ids if i in emotion_map]
+                label_str = ", ".join(label_names)
+                self.data.append((f"{text}", label_str))
+
+    def __getitem__(self, idx):
+        return self.data[idx]
 
 
 class MultiLanguageDataset(Dataset):
