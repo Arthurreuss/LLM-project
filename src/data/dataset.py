@@ -20,7 +20,6 @@ class SingleLanguageDataset(Dataset):
         self.lang = lang
         self.model_type = model_type
         self.instructions = instructions
-        self.data = []
 
         df = pd.read_csv(
             path, sep="\t", header=None, names=["text", "labels"], quoting=3
@@ -28,6 +27,7 @@ class SingleLanguageDataset(Dataset):
         df = df.dropna(subset=["text", "labels"])
 
         if model_type == "gemma":
+            self.data = {"prompt": [], "completion": []}
             instruction = self.instructions.get(lang, "en")
             for _, row in df.iterrows():
                 text = str(row["text"]).strip().replace("\t", " ").replace("\n", " ")
@@ -37,19 +37,13 @@ class SingleLanguageDataset(Dataset):
                 label_names = [emotion_map[i] for i in label_ids if i in emotion_map]
                 label_str = ", ".join(label_names)
 
-                self.data.append(
-                    {
-                        "prompt": (
-                            "<start_of_turn>user\n"
-                            f"{instruction}:\nSentence: {text}\n"
-                            "<end_of_turn>\n"
-                            "<start_of_turn>model\n"
-                        ),
-                        "completion": f"{label_str}\n<end_of_turn>",
-                    }
-                )
+                user_content = f"{instruction}\nSentence: {text}"
+
+                self.data["prompt"].append(user_content)
+                self.data["completion"].append(label_str)
 
         elif model_type == "UMT5":
+            self.data = []
             instruction = self.instructions.get(lang, "en")
             for _, row in df.iterrows():
                 text = str(row["text"]).strip().replace("\t", " ").replace("\n", " ")

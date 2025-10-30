@@ -47,34 +47,59 @@ def load_and_tokenize_datasets(
         make_dataset, ["train", "val", "test"]
     )
 
-    processor = TokenizerProcessor(
-        tokenizer=tokenizer,
-        model_type="decoder_only" if model_key == "gemma" else "encoder_decoder",
-        instructions=instructions,
-        max_length=256,
-    )
+    if model_key == "gemma":
+        processor = TokenizerProcessor(
+            tokenizer=tokenizer,
+            model_type="decoder_only",
+            instructions=config["dataset"]["instructions"],
+            max_length=64,
+        )
+        # tokenized_train, tokenized_eval, tokenized_test = (
+        #     HFDataset.from_dict(train_dataset.data),
+        #     HFDataset.from_dict(eval_dataset.data),
+        #     HFDataset.from_dict(test_dataset.data),
+        # )
+        tokenized_train = HFDataset.from_dict(train_dataset.data).map(
+            lambda batch: processor._process_decoder_only(batch),
+            batched=True,
+            remove_columns=["prompt", "completion"],
+        )
 
-    tokenized_train = HFDataset.from_list(train_dataset.data).map(
-        processor,
-        batched=True,
-        remove_columns=(
-            ["prompt", "completion"] if model_key == "gemma" else ["input", "labels"]
-        ),
-    )
-    tokenized_eval = HFDataset.from_list(eval_dataset.data).map(
-        processor,
-        batched=True,
-        remove_columns=(
-            ["prompt", "completion"] if model_key == "gemma" else ["input", "labels"]
-        ),
-    )
-    tokenized_test = HFDataset.from_list(test_dataset.data).map(
-        processor,
-        batched=True,
-        remove_columns=(
-            ["prompt", "completion"] if model_key == "gemma" else ["input", "labels"]
-        ),
-    )
+        tokenized_eval = HFDataset.from_dict(eval_dataset.data).map(
+            lambda batch: processor._process_decoder_only(batch),
+            batched=True,
+            remove_columns=["prompt", "completion"],
+        )
+
+        tokenized_test = HFDataset.from_dict(test_dataset.data).map(
+            lambda batch: processor._process_decoder_only(batch),
+            batched=True,
+            remove_columns=["prompt", "completion"],
+        )
+
+    else:
+        processor = TokenizerProcessor(
+            tokenizer=tokenizer,
+            model_type="encoder_decoder",
+            instructions=instructions,
+            max_length=256,
+        )
+
+        tokenized_train = HFDataset.from_list(train_dataset.data).map(
+            processor,
+            batched=True,
+            remove_columns=(["input", "labels"]),
+        )
+        tokenized_eval = HFDataset.from_list(eval_dataset.data).map(
+            processor,
+            batched=True,
+            remove_columns=(["input", "labels"]),
+        )
+        tokenized_test = HFDataset.from_list(test_dataset.data).map(
+            processor,
+            batched=True,
+            remove_columns=(["input", "labels"]),
+        )
 
     return tokenized_train, tokenized_eval, tokenized_test
 
@@ -97,6 +122,7 @@ def setup_environment(model_key: str, peft_type: str, lang: str):
         filename=f"{output_dir}/{run_name}.txt",
         filemode="w",
     )
+    logging.getLogger("trl.trainer.sft_trainer").setLevel(logging.ERROR)
 
     if torch.cuda.is_available():
         device, torch_dtype = "cuda", torch.bfloat16

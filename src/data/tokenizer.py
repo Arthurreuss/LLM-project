@@ -1,5 +1,6 @@
 from typing import Dict, List, Tuple, Union
 
+import numpy as np
 from transformers import PreTrainedTokenizer
 
 
@@ -42,30 +43,65 @@ class TokenizerProcessor:
         model_inputs["labels"] = labels["input_ids"]
         return model_inputs
 
-    def _process_decoder_only(self, batch):
-        combined_texts = [p + c for p, c in zip(batch["prompt"], batch["completion"])]
-        tokenized = self.tokenizer(
-            combined_texts,
-            max_length=self.max_length,
+    def _process_decoder_only(
+        self,
+        batch: Dict[str, List],
+    ) -> Dict[str, List[int]]:
+        """
+        Tokenizes data for decoder-only models (e.g., Gemma).
+        - train: tokenizes prompt + completion, masks prompt tokens in labels.
+        - eval/test: tokenizes full prompt + completion, keeps labels for metric comparison.
+        """
+
+        self.tokenizer.padding_side = "right"
+        full_texts, user_prompts = [], []
+
+        for idx, (user_content, label_str) in enumerate(
+            zip(batch["prompt"], batch["completion"])
+        ):
+            # always create the user prompt text
+            user_prompt_text = self.tokenizer.apply_chat_template(
+                [{"role": "user", "content": user_content}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            user_prompts.append(user_prompt_text)
+
+            # for both train and eval: include ground-truth assistant completion
+            messages = [
+                {"role": "user", "content": user_content},
+                {"role": "assistant", "content": label_str},
+            ]
+            formatted_text = self.tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=False
+            )
+            full_texts.append(formatted_text)
+
+        if not full_texts:
+            raise ValueError("No text to tokenize. Check dataset content.")
+
+        # tokenize
+        model_inputs = self.tokenizer(
+            full_texts,
+            max_length=self.max_length + 32,
             padding="max_length",
             truncation=True,
         )
 
-        labels = []
-        for p, c in zip(batch["prompt"], batch["completion"]):
-            prompt_ids = self.tokenizer(p, max_length=self.max_length, truncation=True)[
-                "input_ids"
-            ]
-            full_ids = self.tokenizer(
-                p + c, max_length=self.max_length, truncation=True
-            )["input_ids"]
+        labels = np.array(model_inputs["input_ids"], dtype=np.int64)
 
-            label_ids = full_ids.copy()
+        # mask prompt tokens for all modes
+        user_prompt_tokenized = self.tokenizer(
+            user_prompts, truncation=False, padding=False
+        )
+        labels_max_len = labels.shape[1]
+        prompt_lengths = [
+            min(len(p), labels_max_len) for p in user_prompt_tokenized["input_ids"]
+        ]
 
-            label_ids[: len(prompt_ids)] = [-100] * len(prompt_ids)
+        for i in range(len(labels)):
+            labels[i, : prompt_lengths[i]] = -100
 
-            label_ids += [-100] * (self.max_length - len(label_ids))
-            labels.append(label_ids[: self.max_length])
+        model_inputs["labels"] = labels.tolist()
 
-        tokenized["labels"] = labels
-        return tokenized
+        return model_inputs
