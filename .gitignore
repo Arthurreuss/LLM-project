@@ -14,4 +14,7 @@ wheels/
 test.py
 
 *.png
-/plot/
+/results*
+/dummy_output
+/dataset
+/temp

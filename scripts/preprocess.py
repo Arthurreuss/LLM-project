@@ -8,7 +8,41 @@ from sklearn.model_selection import train_test_split
 from src.utils.load_config import load_config
 
 
-def preprocess_tsv(cfg, input_file: str, output_dir: str):
+def preprocess_tsv(cfg, input_file: str, output_dir: str) -> None:
+    """
+    Clean and split a single TSV dataset file into train/validation/test sets.
+
+    The input TSV file must contain two columns:
+    - column 0: text
+    - column 1: comma-separated label IDs
+
+    This function:
+      1. Removes malformed, empty, duplicate, or invalid rows.
+      2. Filters texts longer than 1000 characters.
+      3. Ensures label IDs are within [1, 9].
+      4. Stratifies and splits the dataset into train/val/test.
+      5. Writes cleaned splits to separate TSV files in the output directory.
+
+    Args:
+        cfg (dict[str, Any]):
+            Configuration dictionary, typically loaded from a YAML file.
+            Expected keys:
+            - cfg["dataset"]["split"]["val"]
+            - cfg["dataset"]["split"]["test"]
+            - cfg["seed"]
+        input_file (str):
+            Path to the raw TSV input file.
+        output_dir (str):
+            Directory where cleaned train/val/test TSV files will be saved.
+
+    Returns:
+        None
+
+    Raises:
+        FileNotFoundError: If `input_file` does not exist.
+        KeyError: If required keys are missing from `cfg`.
+        ValueError: If no valid rows remain after cleaning.
+    """
     input_file = Path(input_file)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -80,7 +114,24 @@ def preprocess_tsv(cfg, input_file: str, output_dir: str):
     logging.info("-" * 40)
 
 
-def preprocess_data(cfg, data_dir: str, output_dir: str):
+def preprocess_data(cfg, data_dir: str, output_dir: str) -> None:
+    """
+    Batch preprocess all TSV files in a directory.
+
+    Iterates over all `.tsv` files in `data_dir`, cleans and splits each one
+    using `preprocess_tsv`, and saves the results into per-language subfolders.
+
+    Args:
+        cfg (dict[str, Any]):
+            Global configuration dictionary.
+        data_dir (str):
+            Directory containing raw TSV files.
+        output_dir (str):
+            Directory to store cleaned train/val/test splits.
+
+    Returns:
+        None
+    """
     input_dir = Path(data_dir)
     output_dir = Path(output_dir)
     for tsv_file in input_dir.glob("*.tsv"):
