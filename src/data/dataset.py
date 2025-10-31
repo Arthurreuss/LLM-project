@@ -66,10 +66,16 @@ class SingleLanguageDataset(Dataset):
                 self.data.append((f"{text}", label_str))
 
     def __getitem__(self, idx):
-        return self.data[idx]
+        return (
+            {k: v[idx] for k, v in self.data.items()}
+            if isinstance(self.data, dict)
+            else self.data[idx]
+        )
 
     def __len__(self):
-        return len(self.data)
+        return (
+            len(self.data["prompt"]) if isinstance(self.data, dict) else len(self.data)
+        )
 
 
 class MultiLanguageDataset(Dataset):
@@ -85,10 +91,36 @@ class MultiLanguageDataset(Dataset):
     ):
         self.langs = list(lang_paths.keys())
         rng = random.Random(seed)
-        self.data = []
-        for lang, path in lang_paths.items():
-            ds = SingleLanguageDataset(
-                path, lang, emotion_map, model_type, instructions
-            )
-            self.data.extend(ds.data)
-        rng.shuffle(self.data)
+
+        if model_type == "gemma":
+            self.data = {"prompt": [], "completion": []}
+            for lang, path in lang_paths.items():
+                ds = SingleLanguageDataset(
+                    path, lang, emotion_map, model_type, instructions
+                )
+                self.data["prompt"].extend(ds.data["prompt"])
+                self.data["completion"].extend(ds.data["completion"])
+            combined = list(zip(self.data["prompt"], self.data["completion"]))
+            rng.shuffle(combined)
+            self.data["prompt"], self.data["completion"] = zip(*combined)
+
+        elif model_type == "UMT5":
+            self.data = []
+            for lang, path in lang_paths.items():
+                ds = SingleLanguageDataset(
+                    path, lang, emotion_map, model_type, instructions
+                )
+                self.data.extend(ds.data)
+            rng.shuffle(self.data)
+
+    def __getitem__(self, idx):
+        return (
+            {k: v[idx] for k, v in self.data.items()}
+            if isinstance(self.data, dict)
+            else self.data[idx]
+        )
+
+    def __len__(self):
+        return (
+            len(self.data["prompt"]) if isinstance(self.data, dict) else len(self.data)
+        )
