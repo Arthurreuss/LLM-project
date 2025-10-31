@@ -1,11 +1,27 @@
-#!/usr/bin/env python3
 import logging
 from pathlib import Path
 
 import requests
 
 
-def download_file(url: str, output_dir: str):
+def download_file(url: str, output_dir: str) -> Path:
+    """
+    Download a file from a given URL and save it to the specified directory.
+
+    If the URL is a GitHub "blob" link, it is automatically converted to a
+    raw content URL for direct download.
+
+    Args:
+        url (str):
+            The URL of the file to download. Supports normal and GitHub blob URLs.
+        output_dir (str):
+            Directory where the downloaded file will be saved.
+            The directory will be created if it does not exist.
+
+    Returns:
+        Path:
+            The full path to the downloaded file.
+    """
     if "github.com" in url and "/blob/" in url:
         url = url.replace("github.com", "raw.githubusercontent.com").replace(
             "/blob/", "/"

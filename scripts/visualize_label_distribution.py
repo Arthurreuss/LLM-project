@@ -1,15 +1,32 @@
-#!/usr/bin/env python3
 import csv
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import DefaultDict, Tuple
 
 import matplotlib.pyplot as plt
 
 from src.utils.load_config import load_config
 
 
-def load_label_counts(data_dir: str):
-    """Load label counts per language and split."""
+def load_label_counts(data_dir: str) -> Tuple[
+    DefaultDict[str, DefaultDict[str, Counter[str]]],
+    Counter[str],
+]:
+    """
+    Load and count label occurrences per language and dataset split.
+    Reads all TSV files in subdirectories (expected structure: one folder per language).
+
+    Args:
+        data_dir (str):
+            Root directory containing per-language subdirectories with split files
+            (e.g., train.tsv, val.tsv, test.tsv).
+
+    Returns:
+        tuple:
+            - label_counts: Nested defaultdict structure of form:
+                {lang: {"all": Counter({label_id: count, ...}), ...}, ...}
+            - all_labels_combined: Counter of all labels across all languages.
+    """
     data_dir = Path(data_dir)
     label_counts = defaultdict(lambda: defaultdict(Counter))
     all_labels_combined = Counter()
@@ -37,8 +54,25 @@ def load_label_counts(data_dir: str):
 
 def plot_distribution(
     label_counts, all_labels_combined, output_dir: str, emotion_map: dict
-):
-    """Plot distributions per language and across all languages."""
+) -> None:
+    """
+    Plot emotion label distributions per language and across all languages.
+    Generates one bar chart per language and one combined chart for all languages.
+
+    Args:
+        label_counts (defaultdict):
+            Nested defaultdict containing per-language label counters.
+        all_labels_combined (Counter):
+            Aggregated counts of all labels across languages.
+        output_dir (str):
+            Directory where output plots will be saved.
+        emotion_map (dict[int, str]):
+            Mapping from numeric emotion IDs to human-readable emotion names.
+
+    Returns:
+        None
+    """
+
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 

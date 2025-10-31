@@ -3,7 +3,7 @@ import logging
 import os
 import platform
 from datetime import datetime
-from typing import Literal
+from typing import Any, Dict, Literal, Tuple
 
 import torch
 from datasets import Dataset as HFDataset
@@ -28,7 +28,29 @@ from src.utils.peft_conf import get_peft_config
 
 def load_and_tokenize_datasets(
     config, emotion_map, model_key, instructions, lang, tokenizer
-):
+) -> Tuple[HFDataset, HFDataset, HFDataset]:
+    """
+    Load train/val/test datasets and tokenize them according to model type.
+
+    For "gemma" (decoder-only) models:
+        - Uses TokenizerProcessor._process_decoder_only()
+        - Wraps data as dicts for HFDataset.from_dict()
+
+    For "UMT5" (encoder-decoder) models:
+        - Uses TokenizerProcessor callable
+        - Wraps data as lists for HFDataset.from_list()
+
+    Args:
+        config: Global configuration dictionary.
+        emotion_map: Mapping from numeric label IDs to emotion strings.
+        model_key: Model type identifier ("gemma" or "UMT5").
+        instructions: Per-language instruction text mappings.
+        lang: Language key or "multi" for multilingual mode.
+        tokenizer: Hugging Face tokenizer for the model.
+
+    Returns:
+        Tuple containing tokenized train, eval, and test Hugging Face Datasets.
+    """
     base_dir = config["clean_data_dir"]
     langs = ["en", "es", "fr", "de", "fi"] if lang == "multi" else [lang]
 
@@ -54,11 +76,6 @@ def load_and_tokenize_datasets(
             instructions=config["dataset"]["instructions"],
             max_length=64,
         )
-        # tokenized_train, tokenized_eval, tokenized_test = (
-        #     HFDataset.from_dict(train_dataset.data),
-        #     HFDataset.from_dict(eval_dataset.data),
-        #     HFDataset.from_dict(test_dataset.data),
-        # )
         tokenized_train = HFDataset.from_dict(train_dataset.data).map(
             lambda batch: processor._process_decoder_only(batch),
             batched=True,
@@ -104,8 +121,28 @@ def load_and_tokenize_datasets(
     return tokenized_train, tokenized_eval, tokenized_test
 
 
-def setup_environment(model_key: str, peft_type: str, lang: str):
-    """Load config, logging, device, and quantization setup."""
+def setup_environment(model_key: str, peft_type: str, lang: str) -> Tuple[
+    Dict[str, Any],
+    Dict[int, str],
+    Dict[str, str],
+    str,
+    str,
+    str,
+    torch.dtype,
+    Any,
+]:
+    """
+    Set up the environment, logging, and device configuration.
+
+    Args:
+        model_key: Model name ("gemma" or "UMT5").
+        peft_type: PEFT method ("LoRa" or "DoRA").
+        lang: Language key or "multi".
+
+    Returns:
+        Tuple containing config, emotion_map, instructions, output_dir, run_name,
+        device string, dtype, and quantization_config (or None).
+    """
     config = load_config()
     emotion_map, instructions = (
         config["dataset"]["emotion_map"],
@@ -163,8 +200,29 @@ def create_trainer(
     output_dir,
     tokenized_train,
     tokenized_eval,
-):
-    """Create and return the correct Trainer + TrainingArguments pair for the given model."""
+) -> Tuple[Any, Any]:
+    """
+    Create and return a Hugging Face Trainer instance.
+
+    Uses:
+        - Seq2SeqTrainer for UMT5
+        - SFTTrainer for Gemma
+
+    Args:
+        model_key: Model identifier ("UMT5" or "gemma").
+        model: Loaded model instance.
+        tokenizer: Associated tokenizer.
+        metrics_computer: Metrics computation object.
+        early_stopping_callback: Callback for early stopping.
+        config: Training configuration dict.
+        run_name: Unique run identifier.
+        output_dir: Directory to save model checkpoints.
+        tokenized_train: Tokenized training dataset.
+        tokenized_eval: Tokenized evaluation dataset.
+
+    Returns:
+        Tuple containing (trainer, training_args)
+    """
     common_args = dict(
         output_dir=output_dir,
         num_train_epochs=config["num_train_epochs"],
@@ -231,8 +289,20 @@ def create_trainer(
 
 def load_model_and_tokenizer(
     model_key: str, config, device, torch_dtype, quantization_config
-):
-    """Load model, tokenizer."""
+) -> Tuple[Any, Any]:
+    """
+    Load model and tokenizer for either Gemma or UMT5.
+
+    Args:
+        model_key: Model identifier ("gemma" or "UMT5").
+        config: Global configuration dictionary.
+        device: Device name ("cuda", "mps", "cpu").
+        torch_dtype: Desired torch dtype for the model.
+        quantization_config: Optional BitsAndBytesConfig for 4-bit quantization.
+
+    Returns:
+        Tuple containing (model, tokenizer)
+    """
     if model_key == "gemma":
         model_name = os.getenv("MODEL_PATH", config["gemma_model_name"])
         logging.info(f"Loading GEMMA model from: {model_name}")
@@ -257,11 +327,22 @@ def load_model_and_tokenizer(
         return model, tokenizer
 
 
-def train(
+def finetune(
     model_key: Literal["gemma", "UMT5"],
     peft_type: Literal["LoRa", "DoRA"],
     lang: Literal["multi", "en", "es", "fr", "de", "fi"],
-):
+) -> None:
+    """
+    End-to-end fine-tuning entry point.
+
+    Handles environment setup, dataset loading, PEFT configuration,
+    training, evaluation, and model saving.
+
+    Args:
+        model_key: Model name ("gemma" or "UMT5").
+        peft_type: PEFT adapter type ("LoRa" or "DoRA").
+        lang: Language key or "multi" for multilingual setup.
+    """
     # 1. Setup environment
     (
         config,
@@ -346,7 +427,7 @@ def main():
         required=True,
     )
     args = parser.parse_args()
-    train(args.model, args.peft_type, args.lang)
+    finetune(args.model, args.peft_type, args.lang)
 
 
 if __name__ == "__main__":

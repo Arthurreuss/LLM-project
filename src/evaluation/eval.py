@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import torch
@@ -18,12 +18,38 @@ from transformers import PreTrainedTokenizer
 
 class Metrics:
     """
-    Metrics
+    Multi-label emotion classification metrics for text generation models.
+
+    This class supports evaluation of models that produce natural-language
+    predictions (e.g., Gemma, UMT5) by parsing generated text into valid
+    emotion labels and computing standard classification metrics.
+
+    Attributes:
+        tokenizer (PreTrainedTokenizer):
+            Tokenizer used to decode model outputs.
+        valid_emotions (List[str]):
+            List of valid emotion labels.
+        mlb (MultiLabelBinarizer):
+            Binarizer for converting label lists into one-hot encodings.
+        pattern (re.Pattern):
+            Compiled regex for emotion matching.
+        _decoded_predictions (List[str]):
+            Accumulated decoded model outputs.
+        _decoded_labels (List[str]):
+            Accumulated decoded ground truth labels.
     """
 
-    def __init__(self, tokenizer: PreTrainedTokenizer, valid_emotions: List[str]):
+    def __init__(
+        self, tokenizer: PreTrainedTokenizer, valid_emotions: List[str]
+    ) -> None:
         """
-        Initializes the metrics class.
+        Initialize the Metrics object with tokenizer and valid emotion labels.
+
+        Args:
+            tokenizer (PreTrainedTokenizer):
+                Tokenizer used to decode model outputs.
+            valid_emotions (List[str]):
+                List of allowed emotion labels (e.g. ["joy", "fear", "anger"]).
         """
         self.tokenizer = tokenizer
         self.valid_emotions = valid_emotions
@@ -86,8 +112,31 @@ class Metrics:
         compute_result: bool = True,
     ) -> Dict[str, float]:
         """
-        Memory-safe metric computation for batch_eval_metrics=True.
-        Accumulates decoded text per batch and computes metrics once at the end.
+        Compute and return evaluation metrics for emotion classification.
+
+        The method can operate in two modes:
+            - Batch accumulation mode: called repeatedly with `eval_pred` during training.
+            - Final computation mode: called once at the end with `compute_result=True`.
+
+        Args:
+            eval_pred (tuple[np.ndarray, np.ndarray] | None):
+                Tuple of model predictions and labels as token ID arrays.
+                If None, uses accumulated decoded outputs.
+            parse_predictions (bool, optional):
+                Whether to parse predictions as natural text (True) or treat them
+                as pre-parsed ground truth format. Defaults to True.
+            compute_result (bool, optional):
+                If True, compute and return metrics.
+                If False, only accumulate decoded outputs. Defaults to True.
+
+        Returns:
+            Dict[str, float]:
+                Dictionary containing micro/macro F1, Jaccard index,
+                Hamming loss, precision, recall, and per-emotion metrics.
+
+        Raises:
+            ValueError:
+                If tokenizer decoding fails or no data available.
         """
         if eval_pred is not None:
             predictions_ids, labels_ids = eval_pred
